@@ -99,7 +99,11 @@ function tableSection(s, check) {
         class: `${c.n ? 'num' : 'txt'} ${st.key === c.k ? 'sorted' : ''}`, scope: 'col', 'aria-sort': st.key === c.k ? (st.dir > 0 ? 'ascending' : 'descending') : null,
       }, h('button', { type: 'button', class: 'th-btn', title: 'Sort', onclick: () => { st.dir = st.key === c.k ? -st.dir : 1; st.key = c.k; draw(); } },
         c.c ? h('span', calc(c.c), c.t) : c.t, st.key === c.k ? (st.dir > 0 ? ' ▴' : ' ▾') : null))))),
-      h('tbody', null, rows.length ? rows.map((r) => h('tr', null, s.cols.map((c) => h('td', { class: `${c.n ? 'num' : 'txt'} ${c.p ? 'pii' : ''}` }, r[c.k] == null || r[c.k] === '' ? '—' : String(r[c.k]))))) :
+      h('tbody', null, rows.length ? rows.map((r) => h('tr', null, s.cols.map((c) => {
+        const text = r[c.k] == null || r[c.k] === '' ? '\u2014' : String(r[c.k]);
+        const cmd = c.copy ? r[c.copy] : '';
+        return h('td', { class: `${c.n ? 'num' : 'txt'} ${c.p ? 'pii' : ''}` }, cmd ? copyCell(text, cmd) : text);
+      }))) :
         h('tr', null, h('td', { colspan: s.cols.length, class: 'txt muted' }, q ? 'Nothing matches.' : 'Nothing to show.')))));
   };
   const filter = s.filter ? h('input', { type: 'search', class: 'tbl-filter', placeholder: 'Filter...', value: st.q, 'aria-label': `Filter ${s.title}`, oninput: (e) => { st.q = e.target.value; draw(); } }) : null;
@@ -107,6 +111,23 @@ function tableSection(s, check) {
   if (s.note) box.append(h('p', { class: 'rsec-note' }, h('small', null, s.note)));
   draw();
   return box;
+}
+
+// A cell that copies a command: hover shows it, click copies it to the clipboard. SystemDash never runs it.
+function copyCell(text, cmd) {
+  const b = h('button', { class: 'copy-cell', type: 'button', title: `Click to copy:\n${cmd}`, 'aria-label': `Copy: ${cmd}` },
+    h('span', null, text), h('span', { class: 'copy-ico', 'aria-hidden': 'true' }, '\u2398'), h('span', { class: 'copy-tip' }, cmd));
+  b.addEventListener('click', async (e) => {
+    e.stopPropagation();
+    let ok = false;
+    try { await navigator.clipboard.writeText(cmd); ok = true; } catch {
+      try { const t = h('textarea', { style: { position: 'fixed', opacity: '0' } }, cmd); document.body.append(t); t.select(); ok = document.execCommand('copy'); t.remove(); } catch { ok = false; }
+    }
+    b.classList.add(ok ? 'copied' : 'copy-failed');
+    b.querySelector('.copy-tip').textContent = ok ? 'Copied: paste it in Command Prompt or PowerShell' : 'Could not copy. Select the command in the hover text instead.';
+    setTimeout(() => { b.classList.remove('copied', 'copy-failed'); b.querySelector('.copy-tip').textContent = cmd; }, 2200);
+  });
+  return b;
 }
 
 export function renderSections(r) {

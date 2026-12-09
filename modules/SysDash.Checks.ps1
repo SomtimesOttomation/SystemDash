@@ -45,9 +45,11 @@ function Add-SdKv {
     if ($list.Count) { [void]$Result.sections.Add([ordered]@{ kind = 'kv'; title = $Title; rows = $list }) }
 }
 function New-SdCol {
-    # k = key in each row, t = heading, n = numeric (sorts as a number), c = hover-card key, p = identifying
-    param([string]$Key, [string]$Title, [switch]$Num, [string]$Calc = '', [switch]$Pii)
+    # k = key in each row, t = heading, n = numeric (sorts as a number), c = hover-card key, p = identifying,
+    # copy = key of a command in the row: hovering the cell shows it, clicking copies it (the page never runs it)
+    param([string]$Key, [string]$Title, [switch]$Num, [string]$Calc = '', [switch]$Pii, [string]$Copy = '')
     $c = [ordered]@{ k = $Key; t = $Title }
+    if ($Copy) { $c.copy = $Copy }
     if ($Num) { $c.n = $true }
     if ($Calc) { $c.c = $Calc }
     if ($Pii) { $c.p = $true }
@@ -987,7 +989,9 @@ function Get-SdCheckSoftware {
         $cmp = Compare-SdVersion $a.installed $a.available
         if ($null -ne $cmp -and $cmp -le 0) { $hidden++; continue }
         if ($pins.ContainsKey($key) -or ($ign.ContainsKey($key) -and ($ign[$key] -eq '*' -or $ign[$key] -eq $a.available))) { $hidden++; continue }
-        [void]$rows.Add([ordered]@{ name = $a.name; id = $id; installed = $a.installed; available = $a.available; source = $a.source; kev = '' })
+        [void]$rows.Add([ordered]@{ name = $a.name; id = $id; installed = $a.installed; available = $a.available; source = $a.source; kev = ''
+            # the command to update this one app, for the person to paste in a terminal themselves
+            cmd = $(if ($id -match '^[A-Za-z0-9][A-Za-z0-9\.\-_+]*$') { 'winget upgrade --id {0} --exact{1}' -f $id, $(if ($a.source) { ' --source ' + $a.source } else { '' }) } else { '' }) })
     }
     # Known exploited vulnerabilities (CISA KEV): only for apps that have an update, only recent entries. A heuristic:
     # matched by maker and product name, because Windows apps do not publish which versions each CVE affects.
@@ -1022,7 +1026,7 @@ function Get-SdCheckSoftware {
             $names = (@($rows | Select-Object -First 3 | ForEach-Object { $_.name }) -join ', ')
             Add-SdIssue $r 'warning' ('{0} app{1} have updates.' -f $rows.Count, $(if ($rows.Count -eq 1) { '' } else { 's' })) ('Including ' + $names + '. Update them with UniGetUI or WinGet.') 'swupdates'
         }
-        Add-SdTable $r 'Apps with updates' @((New-SdCol 'name' 'App'), (New-SdCol 'installed' 'Installed'), (New-SdCol 'available' 'Available'), (New-SdCol 'kev' 'Known exploited' -Calc 'kev'), (New-SdCol 'source' 'Source'), (New-SdCol 'id' 'WinGet id')) @($rows) -Filter -Note 'Read only: SystemDash never installs anything. Use UniGetUI (or winget upgrade) to update. Apps you pinned in WinGet or ignored in UniGetUI are left out.'
+        Add-SdTable $r 'Apps with updates' @((New-SdCol 'name' 'App'), (New-SdCol 'installed' 'Installed'), (New-SdCol 'available' 'Available'), (New-SdCol 'kev' 'Known exploited' -Calc 'kev'), (New-SdCol 'source' 'Source' -Copy 'cmd'), (New-SdCol 'id' 'WinGet id')) @($rows) -Filter -Note 'Read only: SystemDash never installs anything. Click a source to copy the winget command for that app, then paste it in a terminal; or use UniGetUI. Apps you pinned in WinGet or ignored in UniGetUI are left out.'
     }
     return $r
 }

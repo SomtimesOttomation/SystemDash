@@ -166,7 +166,7 @@ function build(id) {
     case 'software': {
       const apps = [['Google Chrome', 'Google.Chrome', '131.0.6778.86', '131.0.6778.140', 'winget'], ['Mozilla Firefox (x64 en-US)', 'Mozilla.Firefox', '133.0', '133.0.3', 'winget'], ['7-Zip 24.08 (x64)', 'Ip.7-Zip', '24.08', '24.09', 'winget'],
         ['Discord', 'Discord.Discord', '1.0.9173', '1.0.9175', 'winget'], ['Visual Studio Code', 'Microsoft.VisualStudioCode', '1.95.3', '1.96.0', 'winget'], ['VLC media player', 'VideoLAN.VLC', '3.0.20', '3.0.21', 'winget'], ['Zoom Workplace', 'Zoom.Zoom', '6.2.11', '6.3.0', 'winget']]
-        .map(([name, id, installed, available, source]) => ({ name, id, installed, available, source }));
+        .map(([name, id, installed, available, source]) => ({ name, id, installed, available, source, cmd: `winget upgrade --id ${id} --exact --source ${source}` }));
       r.extra = { method: 'WinGet PowerShell module', apps, hidden: 4 };
       r.facts = [row('Apps with updates', apps.length, 'swupdates'), row('Hidden by your ignores and pins', 4, 'pins'), row('Checked with', 'WinGet PowerShell module')];
       apps.forEach((a) => { a.kev = ''; });
@@ -177,7 +177,7 @@ function build(id) {
         { sev: 'critical', check: 'software', c: 'kev', text: '7-Zip 24.08 (x64) is out of date and CISA lists 1 actively exploited vulnerability in it (CVE-2026-9134, added 2026-11-18).', hint: 'Update it now (24.08 -> 24.09). Possible exposure: SystemDash matches by name and cannot see which versions each CVE affects.', link: 'https://www.cisa.gov/known-exploited-vulnerabilities-catalog?search_api_fulltext=CVE-2026-9134', linkText: 'CISA' },
         iss('warning', `${apps.length} apps have updates.`, 'Including Google Chrome, Mozilla Firefox (x64 en-US), 7-Zip 24.08 (x64). Update them with UniGetUI or WinGet.', 'swupdates')];
       r.extra.kevCount = 1240;
-      r.sections = [tbl('Apps with updates', [col('name', 'App'), col('installed', 'Installed'), col('available', 'Available'), col('kev', 'Known exploited', { c: 'kev' }), col('source', 'Source'), col('id', 'WinGet id')], apps, { filter: true, note: 'Read only: SystemDash never installs anything. Use UniGetUI (or winget upgrade) to update. Apps you pinned in WinGet or ignored in UniGetUI are left out.' })];
+      r.sections = [tbl('Apps with updates', [col('name', 'App'), col('installed', 'Installed'), col('available', 'Available'), col('kev', 'Known exploited', { c: 'kev' }), col('source', 'Source', { copy: 'cmd' }), col('id', 'WinGet id')], apps, { filter: true, note: 'Read only: SystemDash never installs anything. Click a source to copy the winget command for that app, then paste it in a terminal; or use UniGetUI. Apps you pinned in WinGet or ignored in UniGetUI are left out.' })];
       break;
     }
     default: break;
