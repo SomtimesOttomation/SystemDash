@@ -6,5 +6,19 @@ Release rhythm: changes are merged as they are done without changing VERSION, an
 
 ## Unreleased
 
+_Nothing yet._
+
+## Released
+
+### v0.1.0
+
+**Feature**
+- First version: a read-only diagnostics report of this PC, with no admin rights needed. 15 checks: Windows, CPU, memory, storage, graphics, network, battery, Windows Update, startup apps, services, stability, recent errors, devices, drivers and installed apps.
+- Overview with a health summary (issues by severity) and a card per page; detail pages with sortable, filterable tables.
+- Live CPU, memory, disk, network and GPU counters while the tab is visible and the page shows them.
+- Stability page: why the last restart happened, last wake source, blue screens, unexpected restarts, and hardware (WHEA) errors grouped by component and APIC ID.
+- Export to HTML or JSON, with identifiers hidden by default.
+- Issues found show as the launcher's badge; runs show on the launcher's progress ring.
+
 **Housekeeping**
 - Started from DashLauncher's Sample dash (v0.16.0), renamed to SystemDash (id `sysdash`).
