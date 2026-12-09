@@ -10,6 +10,17 @@ _Nothing yet._
 
 ## Released
 
+### v0.3.0
+
+**Feature**
+- Software updates: a card and page listing out-of-date apps (WinGet), skipping WinGet pins and UniGetUI's ignored updates. Read-only, with its own Check for updates button; Run diagnostics stays local-only.
+- CVE warnings: an out-of-date app on CISA's Known Exploited Vulnerabilities list is flagged Critical, with the CVE and a CISA link. Also warns when this month's Patch Tuesday update has not installed.
+- App actions: a problem service or device shows the app it belongs to, with Open Installed apps, Open Services, and Repair or Uninstall (confirmed every time, never run as admin by SystemDash).
+- Sensors: a gamer-style HWiNFO sensor panel with dials, a core map, graphs, fan and board bars, and an Edit panel to pick widgets and limits. Limits feed the health seat map, issues and the launcher badge.
+
+**Housekeeping**
+- Data-source check: a probe script for WinGet, UniGetUI, CISA's list and HWiNFO.
+
 ### v0.2.0
 
 **Feature**
