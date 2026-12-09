@@ -642,3 +642,12 @@ a.plink:hover { color: var(--accent2); }
 .seat-legend { display: flex; gap: 14px; font-size: 12px; color: var(--muted); }
 .seat-legend span { display: inline-flex; align-items: center; gap: 5px; }
 .seat-key { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+
+/* the app an issue belongs to, with its actions */
+.owner { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-top: 6px; font-size: 12px; }
+.owner-btns { display: inline-flex; flex-wrap: wrap; gap: 6px; }
+.btn.sm { padding: 3px 10px; font-size: 12px; min-height: 0; }
+.btn.danger { color: var(--crit); border-color: color-mix(in srgb, var(--crit) 40%, var(--line)); }
+.btn.danger:not(.sm) { background: var(--crit); color: #fff; border-color: var(--crit); }
+pre.cmd { white-space: pre-wrap; overflow-wrap: anywhere; background: var(--surface2); padding: 10px 12px; border-radius: 8px; font-size: 12px; }
+.confirm-row { display: flex; gap: 8px; justify-content: flex-end; margin-top: 12px; }

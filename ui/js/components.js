@@ -4,6 +4,7 @@
 import { h, ago, fmtBytes } from './util.js';
 import * as S from './store.js';
 import { calc } from './formulas.js';
+import { ownerActions } from './appowner.js';
 
 // ---- small pieces ------------------------------------------------------------------------------------------------
 export const emptyState = (title, body, action) =>
@@ -41,7 +42,9 @@ export function issueList(issues, { link = false } = {}) {
       sevChip(i.sev),
       h('span', { class: 'issue-text' },
         h('span', i.c ? { ...calc(i.c) } : null, i.text),
-        i.hint ? h('small', null, i.hint) : null),
+        i.hint ? h('small', null, i.hint) : null,
+        // a service or device problem: the app it belongs to, with Repair / Uninstall (confirmed each time)
+        i.ref ? ownerActions(i.ref) : null),
       link && pg ? h('a', { class: 'issue-go', href: `#/p/${pg.id}` }, `${pg.short || pg.title} ›`) : null);
   }));
 }

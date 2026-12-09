@@ -8,7 +8,11 @@ A diagnostics report for your own PC: a DashLauncher tab (id `sysdash`) that als
 - **No admin.** Runs as a normal user. Anything Windows only shows to administrators (disk wear and SMART, TPM,
   powercfg wake details, crash dump folders, the Security log) is shown as "Needs admin" and skipped. It never asks to
   elevate.
-- **Read-only.** Reports; never changes, stops, removes or "fixes" anything.
+- **Read-only, with one exception you start yourself.** It reports and never changes, stops or "fixes" anything on its
+  own. The exception: when a service or device problem belongs to an installed app, the issue offers **Repair...** and
+  **Uninstall...** for that app. Each one shows the exact command in a confirm dialog every time, runs the app's own
+  installer in its own window, never elevates (Windows asks if the uninstaller needs admin), is disabled while paused,
+  and is logged in the traffic panel.
 - **Private.** Never reads product keys or passwords. Exports hide identifiers (computer and user name, serial numbers,
   network and MAC addresses) unless you tick "include identifiers".
 
