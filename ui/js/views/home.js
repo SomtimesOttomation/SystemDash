@@ -1,5 +1,6 @@
 // Overview: the health summary first (issues by severity, each linking to its page), then one card per page.
 import * as S from '../store.js';
+import { seatMap } from '../seatmap.js';
 import { h, ago } from '../util.js';
 import { sectionHead, emptyState, issueList, sevCounts, pageCard, liveLine, withCalc } from '../components.js';
 import { openReport } from './report.js';
@@ -35,14 +36,16 @@ function health() {
   const info = issues.filter((i) => i.sev === 'info');
   const badge = n.critical + n.warning;
   return h('section', { class: `card pad health ${n.critical ? 'has-critical' : n.warning ? 'has-warning' : 'all-good'}` },
-    h('div', { class: 'health-top' },
-      h('div', { class: 'health-score' },
-        h('b', withCalc('badge', 'health-num'), String(badge)),
-        h('span', null, badge === 1 ? 'issue to look at' : 'issues to look at')),
-      h('div', { class: 'health-meta' }, sevCounts(n, { showZero: true }),
-        h('small', null, at ? `Checked ${ago(at)} · ${S.state.results.size} of ${S.state.checksList.length} checks` : ''))),
-    shown.length ? issueList(shown, { link: true }) : h('p', { class: 'health-ok' }, n.info ? 'Nothing critical and no warnings.' : 'No problems found.'),
-    info.length ? h('details', { class: 'health-info' }, h('summary', null, `${info.length} info item${info.length === 1 ? '' : 's'}`), issueList(info, { link: true })) : null);
+    h('div', { class: 'health-seats' }, seatMap({ width: 340 })),
+    h('div', { class: 'health-main' },
+      h('div', { class: 'health-top' },
+        h('div', { class: 'health-score' },
+          h('b', withCalc('badge', 'health-num'), String(badge)),
+          h('span', null, badge === 1 ? 'issue to look at' : 'issues to look at')),
+        h('div', { class: 'health-meta' }, sevCounts(n, { showZero: true }),
+          h('small', null, at ? `Checked ${ago(at)} \u00b7 ${S.state.results.size} of ${S.state.checksList.length} checks` : ''))),
+      shown.length ? issueList(shown, { link: true }) : h('p', { class: 'health-ok' }, n.info ? 'Nothing critical and no warnings.' : 'No problems found.'),
+      info.length ? h('details', { class: 'health-info' }, h('summary', null, `${info.length} info item${info.length === 1 ? '' : 's'}`), issueList(info, { link: true })) : null));
 }
 
 function draw({ el }) {

@@ -48,6 +48,7 @@ function build(id) {
       break;
     case 'storage':
       r.facts = [row('C: free', '41.2 GB (8.8%)', 'freepct'), row('Drives', 2), row('Disk health', 'All healthy', 'diskhealth')];
+      r.extra = { drives: [{ drive: 'C:', freePct: 8.8, size: 499e9 }, { drive: 'D:', freePct: 32.9, size: 2e12 }] };
       r.sections = [tbl('Drives', [col('drive', 'Drive'), col('label', 'Label'), col('fs', 'File system'), col('size', 'Size'), col('free', 'Free'), col('freePct', 'Free %', { n: true, c: 'freepct' })],
         [{ drive: 'C:', label: '', fs: 'NTFS', size: '465.1 GB', free: '41.2 GB', freePct: 8.8 }, { drive: 'D:', label: 'Games', fs: 'NTFS', size: '1.82 TB', free: '612.4 GB', freePct: 32.9 }]),
       tbl('Physical disks', [col('name', 'Disk'), col('media', 'Type'), col('bus', 'Bus'), col('size', 'Size'), col('health', 'Health', { c: 'diskhealth' }), col('status', 'Status'), col('serial', 'Serial', { p: true })],
