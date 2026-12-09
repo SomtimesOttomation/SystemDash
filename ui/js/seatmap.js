@@ -25,6 +25,7 @@ const RULES = {
   devices: [['Devices', byCalc('devcode')]],
   drivers: [['Driver signatures', byCalc('signed')], ['Driver age', byCalc('drvage')]],
   apps: [],
+  software: [['Software up to date', byCalc('swupdates')], ['WinGet set up', byCalc('wingetterms')]],
 };
 const COLOR = { critical: 'red', warning: 'yellow', info: 'green', '': 'green' };
 const RANK = { green: 0, yellow: 1, red: 2 };

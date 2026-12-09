@@ -8,7 +8,7 @@ const q = new URLSearchParams(location.search);
 const settings = { theme: q.get('theme') || 'system', updateCheck: true, liveOn: true, liveSeconds: 2, autoRun: false, autoAck: false, autoRunMinutes: 60 };
 const CHECKS = [['system', 'Windows', 'CIM/WMI'], ['cpu', 'CPU', 'CIM/WMI'], ['memory', 'Memory', 'CIM/WMI'], ['storage', 'Storage', 'CIM/WMI'], ['gpu', 'Graphics', 'CIM/WMI'],
   ['network', 'Network', 'CIM/WMI'], ['battery', 'Battery', 'CIM/WMI'], ['updates', 'Windows Update', 'Windows Update'], ['startup', 'Startup apps', 'Registry'], ['services', 'Services', 'CIM/WMI'],
-  ['stability', 'Stability', 'Event log'], ['events', 'Recent errors', 'Event log'], ['devices', 'Devices', 'CIM/WMI'], ['drivers', 'Drivers', 'CIM/WMI'], ['apps', 'Installed apps', 'Registry']];
+  ['stability', 'Stability', 'Event log'], ['events', 'Recent errors', 'Event log'], ['devices', 'Devices', 'CIM/WMI'], ['drivers', 'Drivers', 'CIM/WMI'], ['apps', 'Installed apps', 'Registry'], ['software', 'Software updates', 'WinGet (online)', true]];
 const saved = new Map();
 const traffic = { requests: 0, bytes: 0, errors: 0, samples: 0, byKind: {}, byHost: {}, last: [] };
 let halted = false, liveWanted = false, running = null, liveTimer = 0;
@@ -135,6 +135,16 @@ function build(id) {
         [['7-Zip 24.08 (x64)', '24.08', 'Igor Pavlov', '2024-08-11', 5.8], ['Discord', '1.0.9173', 'Discord Inc.', '2024-11-20', 92.1], ['Mozilla Firefox (x64 en-US)', '133.0', 'Mozilla', '', 248.3], ['NVIDIA Graphics Driver 566.14', '566.14', 'NVIDIA Corporation', '2024-11-28', null], ['Steam', '2.10.91.91', 'Valve Corporation', '2024-12-01', null], ['Visual Studio Code', '1.95.3', 'Microsoft Corporation', '2024-11-14', 389.2]]
           .map(([name, version, publisher, installed, sizeMB], i) => ({ name, version, publisher, installed, sizeMB, scope: i % 3 ? 'All users' : 'You' })), { filter: true, note: 'From the registry\'s uninstall lists. Store apps are not listed.' })];
       break;
+    case 'software': {
+      const apps = [['Google Chrome', 'Google.Chrome', '131.0.6778.86', '131.0.6778.140', 'winget'], ['Mozilla Firefox (x64 en-US)', 'Mozilla.Firefox', '133.0', '133.0.3', 'winget'], ['7-Zip 24.08 (x64)', 'Ip.7-Zip', '24.08', '24.09', 'winget'],
+        ['Discord', 'Discord.Discord', '1.0.9173', '1.0.9175', 'winget'], ['Visual Studio Code', 'Microsoft.VisualStudioCode', '1.95.3', '1.96.0', 'winget'], ['VLC media player', 'VideoLAN.VLC', '3.0.20', '3.0.21', 'winget'], ['Zoom Workplace', 'Zoom.Zoom', '6.2.11', '6.3.0', 'winget']]
+        .map(([name, id, installed, available, source]) => ({ name, id, installed, available, source }));
+      r.extra = { method: 'WinGet PowerShell module', apps, hidden: 4 };
+      r.facts = [row('Apps with updates', apps.length, 'swupdates'), row('Hidden by your ignores and pins', 4, 'pins'), row('Checked with', 'WinGet PowerShell module')];
+      r.issues = [iss('warning', `${apps.length} apps have updates.`, 'Including Google Chrome, Mozilla Firefox (x64 en-US), 7-Zip 24.08 (x64). Update them with UniGetUI or WinGet.', 'swupdates')];
+      r.sections = [tbl('Apps with updates', [col('name', 'App'), col('installed', 'Installed'), col('available', 'Available'), col('source', 'Source'), col('id', 'WinGet id')], apps, { filter: true, note: 'Read only: SystemDash never installs anything. Use UniGetUI (or winget upgrade) to update. Apps you pinned in WinGet or ignored in UniGetUI are left out.' })];
+      break;
+    }
     default: break;
   }
   r.ms = 120 + Math.round(Math.random() * 900);
@@ -165,7 +175,7 @@ function runOne(id) {
   deliver(id, false);
 }
 function startRun(ids) {
-  const list = ids && ids.length ? ids : CHECKS.map((c) => c[0]);
+  const list = ids && ids.length ? ids : CHECKS.filter((c) => !c[3]).map((c) => c[0]);
   running = { list, i: 0, t0: Date.now() };
   const step = () => {
     if (!running || halted) return;
@@ -194,7 +204,7 @@ function liveTick() {
   liveTimer = setTimeout(liveTick, settings.liveSeconds * 1000);
 }
 
-if (!q.has('empty')) CHECKS.forEach(([id]) => saved.set(id, build(id)));
+if (!q.has('empty')) CHECKS.forEach(([id, , , online]) => { if (!online || !q.has('unchecked')) saved.set(id, build(id)); });
 
 export async function request(cmd, args) {
   await new Promise((r) => setTimeout(r, 30));
@@ -202,7 +212,7 @@ export async function request(cmd, args) {
     case 'init': {
       const s = snap();
       if (q.has('glass')) { s.mode = 'launcher'; s.theme = settings.theme; s.glass = true; s.frost = Number(q.get('frost') ?? 0.6); }
-      return { ...s, updateNote: null, checks: CHECKS.map(([id, title, source]) => ({ id, title, source, saved: saved.has(id) })), limits: {} };
+      return { ...s, updateNote: null, checks: CHECKS.map(([id, title, source, online]) => ({ id, title, source, online: !!online, saved: saved.has(id) })), limits: {} };
     }
     case 'data.get': {
       const id = String(args.key).slice(6);

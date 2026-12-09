@@ -22,6 +22,7 @@ const LISTS = {
   devices: { col: 'name', sub: (r) => ['Device problem', r.what].filter(Boolean).join(' \u00b7 ') },
   drivers: { col: 'name', sub: (r) => ['Driver', r.provider, r.version].filter(Boolean).join(' \u00b7 ') },
   events: { col: 'source', sub: (r) => [`Event ${r.id}`, `${r.count}x`, r.level].filter(Boolean).join(' \u00b7 ') },
+  software: { col: 'name', sub: (r) => ['Update available', `${r.installed} \u2192 ${r.available}`].join(' \u00b7 ') },
   updates: { col: 'title', sub: (r) => ['Update', r.date, r.result].filter(Boolean).join(' \u00b7 ') },
 };
 function index() {

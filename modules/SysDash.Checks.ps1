@@ -787,6 +787,143 @@ function Get-SdCheckApps {
     return $r
 }
 
+# ---------------------------------------------------------------- software updates (online, person-started only)
+function Compare-SdVersion {
+    <# 1 if B is newer than A, 0 if the same, -1 if older, $null if they cannot be compared. #>
+    param([string]$A, [string]$B)
+    if (-not $A -or -not $B) { return $null }
+    $na = [regex]::Matches($A, '\d+') | ForEach-Object { [int64]$_.Value }
+    $nb = [regex]::Matches($B, '\d+') | ForEach-Object { [int64]$_.Value }
+    $na = @($na); $nb = @($nb)
+    if (-not $na.Count -or -not $nb.Count) { if ($A -eq $B) { return 0 } else { return $null } }
+    for ($i = 0; $i -lt [Math]::Max($na.Count, $nb.Count); $i++) {
+        $x = if ($i -lt $na.Count) { $na[$i] } else { 0 }
+        $y = if ($i -lt $nb.Count) { $nb[$i] } else { 0 }
+        if ($y -gt $x) { return 1 }
+        if ($y -lt $x) { return -1 }
+    }
+    return 0
+}
+function Get-SdWingetTable {
+    <# Parses a winget text table (list, pin list). Column positions come from the header line above the dashes, so it
+       works in any language as long as the columns keep their order. Returns rows as arrays of cell text. #>
+    param([string[]]$Lines)
+    $out = New-Object System.Collections.ArrayList
+    $dash = -1
+    for ($i = 1; $i -lt $Lines.Count; $i++) { if ($Lines[$i] -match '^-{10,}\s*$') { $dash = $i; break } }
+    if ($dash -lt 1) { return ,$out }
+    # the header may carry progress-bar junk before it: keep the text after the last carriage return
+    $head = ($Lines[$dash - 1] -split "`r")[-1]
+    $starts = @([regex]::Matches($head, '\S+(?: \S+)*') | ForEach-Object { $_.Index })
+    if ($starts.Count -lt 2) { return ,$out }
+    for ($i = $dash + 1; $i -lt $Lines.Count; $i++) {
+        $l = $Lines[$i]
+        if (-not $l.Trim() -or $l.Length -lt $starts[1]) { continue }
+        $cells = @()
+        for ($c = 0; $c -lt $starts.Count; $c++) {
+            $a = $starts[$c]; $b = if ($c + 1 -lt $starts.Count) { $starts[$c + 1] } else { $l.Length }
+            $cells += $(if ($a -lt $l.Length) { $l.Substring($a, [Math]::Min($b, $l.Length) - $a).Trim() } else { '' })
+        }
+        if ($cells[1]) { [void]$out.Add($cells) }
+    }
+    return ,$out
+}
+function Invoke-SdWinget {
+    <# Runs winget.exe read-only, never accepting terms. Returns @{ code; lines; text }. #>
+    param([string[]]$Arguments, [int]$TimeoutSec = 180)
+    $exe = (Get-Command winget.exe -ErrorAction SilentlyContinue).Source
+    if (-not $exe) { return $null }
+    $psi = New-Object Diagnostics.ProcessStartInfo
+    $psi.FileName = $exe
+    $psi.Arguments = ($Arguments -join ' ')
+    $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true
+    $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true
+    $psi.StandardOutputEncoding = [Text.Encoding]::UTF8
+    $p = [Diagnostics.Process]::Start($psi)
+    $so = $p.StandardOutput.ReadToEndAsync()
+    if (-not $p.WaitForExit($TimeoutSec * 1000)) { try { $p.Kill() } catch { }; throw "winget did not answer within $TimeoutSec seconds" }
+    $text = $so.Result
+    return @{ code = $p.ExitCode; text = $text; lines = @($text -split "`n" | ForEach-Object { $_.TrimEnd("`r") }) }
+}
+function Get-SdUniGetIgnores {
+    <# UniGetUI's ignored updates (read-only). Keys look like "Winget\Mozilla.Firefox"; the value "*" ignores every
+       version, anything else ignores that one version. Returns id -> version ('*' for all). #>
+    $map = @{}
+    $cands = @((Join-Path $env:USERPROFILE '.wingetui\IgnoredPackageUpdates.json'))
+    foreach ($root in @((Join-Path $env:LOCALAPPDATA 'UniGetUI'), (Join-Path $env:APPDATA 'UniGetUI'))) {
+        if (Test-Path -LiteralPath $root) { $cands += @(Get-ChildItem -LiteralPath $root -Recurse -Filter 'IgnoredPackageUpdates*.json' -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName }) }
+    }
+    foreach ($f in $cands) {
+        if (-not (Test-Path -LiteralPath $f)) { continue }
+        try {
+            $j = [IO.File]::ReadAllText($f) | ConvertFrom-Json
+            foreach ($pr in $j.PSObject.Properties) { $id = ($pr.Name -split '\\')[-1]; if ($id) { $map[$id.ToLower()] = [string]$pr.Value } }
+        } catch { }
+    }
+    return $map
+}
+function Get-SdCheckSoftware {
+    param($Limits)
+    $r = New-SdResult 'software' 'Software updates'
+    $r.extra.method = ''
+    $list = New-Object System.Collections.ArrayList
+    # 1. WinGet's own PowerShell module (no text parsing), if installed
+    $mod = Get-Module -ListAvailable -Name Microsoft.WinGet.Client | Sort-Object Version -Descending | Select-Object -First 1
+    if ($mod) {
+        try {
+            Import-Module $mod.Path -ErrorAction Stop
+            foreach ($p in @(Get-WinGetPackage -ErrorAction Stop | Where-Object { $_.IsUpdateAvailable })) {
+                [void]$list.Add(@{ name = [string]$p.Name; id = [string]$p.Id; installed = [string]$p.InstalledVersion; available = [string](@($p.AvailableVersions) | Select-Object -First 1); source = [string]$p.Source })
+            }
+            $r.extra.method = 'WinGet PowerShell module'
+        } catch { $list.Clear(); Add-SdUnavailable $r 'WinGet PowerShell module' ('Not available: ' + (($_.Exception.Message -split "`r?`n")[0])) }
+    }
+    # 2. winget.exe's text table. Never --accept-source-agreements: if WinGet wants its terms accepted, say so.
+    if (-not $r.extra.method) {
+        $w = $null
+        try { $w = Invoke-SdWinget @('list', '--upgrade-available', '--disable-interactivity') $Limits.wingetTimeoutSec } catch { Add-SdUnavailable $r 'WinGet' ('Not available: ' + $_.Exception.Message) }
+        if ($w -and $w.text -match 'unrecognized|nicht erkannt|non reconnu|no reconocido') { try { $w = Invoke-SdWinget @('list', '--upgrade-available') $Limits.wingetTimeoutSec } catch { } }
+        if (-not $w -and -not @($r.unavailable).Count) { Add-SdUnavailable $r 'WinGet' 'Not available: winget.exe is not installed (App Installer from the Microsoft Store)' }
+        elseif ($w -and $w.text -match 'agreement|Vereinbarung|contrat|acuerdo|accordo') {
+            Add-SdIssue $r 'info' 'WinGet has not been set up yet, so updates could not be checked.' 'Open a terminal, run "winget list" once and accept Microsoft''s source terms yourself. SystemDash never accepts them for you.' 'wingetterms'
+        } elseif ($w) {
+            foreach ($c in (Get-SdWingetTable $w.lines)) {
+                if ($c.Count -lt 4) { continue }
+                [void]$list.Add(@{ name = $c[0]; id = $c[1]; installed = $c[2]; available = $c[3]; source = $(if ($c.Count -gt 4) { $c[4] } else { '' }) })
+            }
+            $r.extra.method = 'winget list --upgrade-available'
+        }
+    }
+    # 3. What the person already hid: WinGet pins and UniGetUI's ignored updates
+    $pins = @{}
+    try { $pw = Invoke-SdWinget @('pin', 'list', '--disable-interactivity') 60; if ($pw -and $pw.code -eq 0) { foreach ($c in (Get-SdWingetTable $pw.lines)) { $pins[$c[1].ToLower()] = $true } } } catch { }
+    $ign = Get-SdUniGetIgnores
+    $rows = New-Object System.Collections.ArrayList
+    $hidden = 0
+    foreach ($a in $list) {
+        $id = [string]$a.id; $key = $id.ToLower()
+        if (-not $id -or $id -match '^(Steam App|Uplay|EpicGames|GOG)' -or $a.name -match '^(Steam App \d+)') { $hidden++; continue }   # game launchers update their own games
+        if ($a.installed -match '^(Unknown|<|\?)' -or -not $a.installed) { $hidden++; continue }
+        $cmp = Compare-SdVersion $a.installed $a.available
+        if ($null -ne $cmp -and $cmp -le 0) { $hidden++; continue }
+        if ($pins.ContainsKey($key) -or ($ign.ContainsKey($key) -and ($ign[$key] -eq '*' -or $ign[$key] -eq $a.available))) { $hidden++; continue }
+        [void]$rows.Add([ordered]@{ name = $a.name; id = $id; installed = $a.installed; available = $a.available; source = $a.source })
+    }
+    $r.extra.apps = @($rows)
+    $r.extra.hidden = $hidden
+    if ($r.extra.method) {
+        Add-SdFact $r 'Apps with updates' $rows.Count 'swupdates'
+        Add-SdFact $r 'Hidden by your ignores and pins' $hidden 'pins'
+        Add-SdFact $r 'Checked with' $r.extra.method
+        if ($rows.Count) {
+            $names = (@($rows | Select-Object -First 3 | ForEach-Object { $_.name }) -join ', ')
+            Add-SdIssue $r 'warning' ('{0} app{1} have updates.' -f $rows.Count, $(if ($rows.Count -eq 1) { '' } else { 's' })) ('Including ' + $names + '. Update them with UniGetUI or WinGet.') 'swupdates'
+        }
+        Add-SdTable $r 'Apps with updates' @((New-SdCol 'name' 'App'), (New-SdCol 'installed' 'Installed'), (New-SdCol 'available' 'Available'), (New-SdCol 'source' 'Source'), (New-SdCol 'id' 'WinGet id')) @($rows) -Filter -Note 'Read only: SystemDash never installs anything. Use UniGetUI (or winget upgrade) to update. Apps you pinned in WinGet or ignored in UniGetUI are left out.'
+    }
+    return $r
+}
+
 # ---------------------------------------------------------------- live counters (the sampler runspace)
 function Get-SdLiveSample {
     <# One reading of the light live values: CPU, memory, disk, network, GPU (every other call). Formatted

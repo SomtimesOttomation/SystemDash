@@ -118,7 +118,7 @@ function dataTab() {
       h('li', null, 'As a normal user: anything Windows only shows to administrators is marked "Needs admin" and skipped. SystemDash never asks to elevate.'),
       h('li', null, 'Read-only: nothing is changed, stopped, removed or "fixed".'),
       h('li', null, 'Never: product keys, passwords or the Security event log.'),
-      h('li', null, 'Online: only GitHub, for the update check.')),
+      h('li', null, 'Online, only when you press a button: WinGet asks Microsoft\u2019s app catalog for newer versions (Check for updates), and GitHub for SystemDash\u2019s own update check. Run diagnostics stays on this PC.')),
     h('p', null, h('button', { class: 'btn', type: 'button', onclick: () => openTraffic() }, 'Traffic details')),
   ];
 }

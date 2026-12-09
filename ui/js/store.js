@@ -20,6 +20,8 @@ export const PAGES = [
   { id: 'events', title: 'Recent errors', short: 'Errors', checks: ['events'], words: 'event log errors critical' },
   { id: 'devices', title: 'Devices & drivers', short: 'Devices', checks: ['devices', 'drivers'], words: 'device manager drivers signed problem code' },
   { id: 'apps', title: 'Installed apps', short: 'Apps', checks: ['apps'], words: 'programs software installed uninstall' },
+  // online: only checked when the person presses Check for updates (never part of Run diagnostics)
+  { id: 'software', title: 'Software updates', short: 'Updates', checks: ['software'], online: true, words: 'updates outdated winget uniget upgrade versions cve' },
 ];
 export const page = (id) => PAGES.find((p) => p.id === id);
 export const pageOfCheck = (checkId) => PAGES.find((p) => p.checks.includes(checkId));
@@ -146,7 +148,7 @@ export function setLiveWanted(on) {
 export async function runChecks(ids) {
   const r = await bridge.request('sync.run', ids ? { ids } : {});
   if (r && r.started) {
-    (ids || state.checksList.map((c) => c.id)).forEach((id) => { const k = `check:${id}`; routeKeys.add(k); req.set(k, { loading: true, error: '', done: false }); });
+    (ids || state.checksList.filter((c) => !c.online).map((c) => c.id)).forEach((id) => { const k = `check:${id}`; routeKeys.add(k); req.set(k, { loading: true, error: '', done: false }); });
     state.sync = { ...state.sync, running: true, pct: 0, text: 'Starting...', cancelled: false, ids: ids || null };
     notify('sync', 'checks');
   } else if (r && r.busy) throw new Error('Diagnostics are already running.');

@@ -15,7 +15,8 @@ param(
     [string[]]$Only,
     [switch]$Detail,
     [switch]$Live,
-    [string]$OutFile
+    [string]$OutFile,
+    [switch]$Online       # also run the online check (software updates: WinGet asks Microsoft's catalog)
 )
 $ErrorActionPreference = 'Continue'
 $root = Split-Path $PSScriptRoot
@@ -28,6 +29,8 @@ $limits = @{
     batteryWearPct = 30; updateDays = 45; startupCount = 15; stabilityDays = 30; crashDays = 7; wheaRepeat = 3
     eventDays = 7; eventMax = 300; eventRepeat = 20
 }
+if ($Online) { $ids += 'software' }
+$limits.wingetTimeoutSec = 180
 if ($Only) { $ids = @($ids | Where-Object { $Only -contains $_ }) }
 
 $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)

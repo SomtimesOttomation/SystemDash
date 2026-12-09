@@ -62,13 +62,15 @@ $script:Checks = [ordered]@{
     devices   = @{ Fn = 'Get-SdCheckDevices';   Title = 'Devices';            Source = 'CIM/WMI' }
     drivers   = @{ Fn = 'Get-SdCheckDrivers';   Title = 'Drivers';            Source = 'CIM/WMI' }
     apps      = @{ Fn = 'Get-SdCheckApps';      Title = 'Installed apps';     Source = 'Registry' }
+    # Online: only when the person presses Check for updates (never part of Run diagnostics or the automatic re-run)
+    software  = @{ Fn = 'Get-SdCheckSoftware';  Title = 'Software updates';   Source = 'WinGet (online)'; Online = $true }
 }
 
 # Issue thresholds, in one place.
 $script:Limits = @{
     uptimeDays = 14; biosYears = 4; memPct = 90; diskCritPct = 5; diskWarnPct = 15; driverYears = 3; wifiPct = 40
     batteryWearPct = 30; updateDays = 45; startupCount = 15; stabilityDays = 30; crashDays = 7; wheaRepeat = 3
-    eventDays = 7; eventMax = 300; eventRepeat = 20
+    eventDays = 7; eventMax = 300; eventRepeat = 20; wingetTimeoutSec = 180
 }
 
 function New-DefaultSettings {
@@ -283,7 +285,8 @@ function Start-Run {
     if ($script:SyncKeys -or $script:Shared.Halted) { return $false }
     Start-WorkerRunspace
     $script:Shared.Skip.Clear()
-    $list = if ($Ids -and $Ids.Count) { $Ids } else { @($script:Checks.Keys) }
+    # Run diagnostics (no ids) is local only: online checks run only when asked for by id (Check for updates).
+    $list = if ($Ids -and $Ids.Count) { $Ids } else { @($script:Checks.Keys | Where-Object { -not $script:Checks[$_].Online }) }
     $keys = @()
     foreach ($id in $list) { $spec = Resolve-DataKey "check:$id"; if ($spec -and (Request-Data $spec $true) -ne 'cached') { $keys += $spec.Key } }
     if (-not $keys.Count) { return $false }
@@ -454,7 +457,7 @@ function Invoke-DashCommand {
             'init' {
                 $snap = Get-Snapshot
                 $snap.updateNote = $script:UpdateNote
-                $snap.checks = @($script:Checks.Keys | ForEach-Object { @{ id = $_; title = $script:Checks[$_].Title; source = $script:Checks[$_].Source; saved = ($null -ne (Get-CacheAge "check-$_.json")) } })
+                $snap.checks = @($script:Checks.Keys | ForEach-Object { @{ id = $_; title = $script:Checks[$_].Title; source = $script:Checks[$_].Source; online = [bool]$script:Checks[$_].Online; saved = ($null -ne (Get-CacheAge "check-$_.json")) } })
                 $snap.limits = $script:Limits
                 Reply $id (ConvertTo-PageJson $snap)
                 if ($script:UpdateNote -and $script:UpdateNote.ok) {

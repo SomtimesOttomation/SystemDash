@@ -199,7 +199,8 @@ export function pageCard(p) {
   },
     h('header', { class: 'pcard-head' }, h('h3', null, p.title), sevCounts(n)),
     facts.length ? h('dl', { class: 'kv pcard-facts' }, facts.map((f) => [h('dt', null, f.c ? h('span', calc(f.c), f.l) : f.l), h('dd', { class: f.p ? 'pii' : null }, f.v === '' ? '—' : f.v)]))
-      : h('p', { class: 'muted pcard-empty' }, failed ? 'The check failed.' : loadingNow ? 'Checking...' : 'Not checked yet.'),
+      : h('p', { class: 'muted pcard-empty' }, failed ? 'The check failed.' : loadingNow ? 'Checking...' : 'Not checked yet.',
+        p.online && !loadingNow ? h('button', { class: 'btn pcard-btn', type: 'button', disabled: S.state.halted || S.state.sync.running ? true : null, onclick: (e) => { e.stopPropagation(); S.runChecks(p.checks).catch(() => {}); } }, 'Check now') : null),
     p.live ? liveLine(p.id) : null,
-    h('footer', { class: 'pcard-foot' }, h('small', null, loadingNow ? 'Checking now...' : at ? `Checked ${ago(at)}` : ''), h('span', { class: 'go' }, 'Details ›')));
+    h('footer', { class: 'pcard-foot' }, h('small', null, loadingNow ? 'Checking now...' : at ? `Checked ${ago(at)}${p.online ? ' \u00b7 online' : ''}` : p.online ? 'Goes online when checked' : ''), h('span', { class: 'go' }, 'Details ›')));
 }
