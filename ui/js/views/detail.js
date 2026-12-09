@@ -29,7 +29,7 @@ function draw(ctx) {
     onclick: () => S.runChecks(p.checks).catch((e) => alert(e.message)),
   }, mine ? 'Checking...' : p.online ? 'Check for updates' : 'Re-check');
   const out = [sectionHead(p.title, at ? `checked ${ago(at)}${ms ? ` · took ${(ms / 1000).toFixed(1)} s` : ''}` : 'not checked yet', btn)];
-  if (p.online) out.push(h('p', { class: 'online-note' }, h('small', null, 'This page goes online only when you press Check for updates: WinGet asks Microsoft\u2019s app catalog which of your apps have newer versions. Run diagnostics never does. Nothing is installed.')));
+  if (p.online) out.push(h('p', { class: 'online-note' }, h('small', null, 'This page goes online only when you press Check for updates: WinGet asks Microsoft\u2019s app catalog which of your apps have newer versions, and SystemDash downloads CISA\u2019s list of actively exploited vulnerabilities (at most once a day). Run diagnostics never does. Nothing is installed.')));
   if (p.live) out.push(h('section', { class: 'card pad' }, h('h3', { class: 'sub' }, 'Live'), livePanel(p.id)));
   for (const id of p.checks) {
     const r = S.result(id);

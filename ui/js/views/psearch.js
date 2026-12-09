@@ -27,6 +27,8 @@ const LISTS = {
 };
 function index() {
   const items = S.PAGES.map((p) => ({ id: `pg:${p.id}`, name: p.title, href: `#/p/${p.id}`, sub: 'Page', words: p.words || '' }));
+  // CVE ids from the software check, so "CVE-2024-..." finds the app it was matched to
+  (S.result('software')?.extra?.apps || []).filter((a) => a.kev).forEach((a) => items.push({ id: `kev:${a.id}`, name: a.kev.split(' ')[0], href: '#/p/software', sub: `Known exploited \u00b7 ${a.name}` }));
   S.state.results.forEach((r, id) => {
     const l = LISTS[id]; const pg = S.pageOfCheck(id); if (!l || !pg) return;
     (r.sections || []).filter((s) => s.kind === 'table' && (s.cols || []).some((c) => c.k === l.col)).forEach((s) => (s.rows || []).forEach((row, i) => {

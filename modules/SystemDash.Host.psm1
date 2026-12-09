@@ -63,14 +63,14 @@ $script:Checks = [ordered]@{
     drivers   = @{ Fn = 'Get-SdCheckDrivers';   Title = 'Drivers';            Source = 'CIM/WMI' }
     apps      = @{ Fn = 'Get-SdCheckApps';      Title = 'Installed apps';     Source = 'Registry' }
     # Online: only when the person presses Check for updates (never part of Run diagnostics or the automatic re-run)
-    software  = @{ Fn = 'Get-SdCheckSoftware';  Title = 'Software updates';   Source = 'WinGet (online)'; Online = $true }
+    software  = @{ Fn = 'Get-SdCheckSoftware';  Title = 'Software updates';   Source = 'WinGet + CISA KEV (online)'; Online = $true }
 }
 
 # Issue thresholds, in one place.
 $script:Limits = @{
     uptimeDays = 14; biosYears = 4; memPct = 90; diskCritPct = 5; diskWarnPct = 15; driverYears = 3; wifiPct = 40
     batteryWearPct = 30; updateDays = 45; startupCount = 15; stabilityDays = 30; crashDays = 7; wheaRepeat = 3
-    eventDays = 7; eventMax = 300; eventRepeat = 20; wingetTimeoutSec = 180
+    eventDays = 7; eventMax = 300; eventRepeat = 20; wingetTimeoutSec = 180; kevDays = 120; kevMaxAgeHours = 20; patchGraceDays = 7; cacheDir = ''; userAgent = 'SystemDash'
 }
 
 function New-DefaultSettings {
@@ -407,6 +407,8 @@ function Initialize-Dash {
         Remove-Item (Join-Path $script:UpdDir 'update-pending.json') -Force -ErrorAction SilentlyContinue
     }
     $script:Settings = Read-Settings
+    $script:Limits.cacheDir = $script:CacheDir
+    $script:Limits.userAgent = 'SystemDash/' + $script:Version
     $script:Shared = [hashtable]::Synchronized(@{
         Quit = $false; Halted = $false; Gen = 0; Requests = 0; Bytes = [long]0; Errors = 0; Samples = 0; LastError = $null; Current = $null
         LiveOn = $false; LiveMs = 2000
@@ -582,6 +584,13 @@ function Invoke-DashCommand {
                 $file = if ($name -and $name -match '^SystemDash-report-\d{8}-\d{6}\.(html|json)$') { Join-Path $script:ReportDir $name } else { '' }
                 if ($file -and (Test-Path -LiteralPath $file)) { Start-Process -FilePath 'explorer.exe' -ArgumentList ('/select,"{0}"' -f $file) | Out-Null }
                 else { Start-Process -FilePath 'explorer.exe' -ArgumentList ('"{0}"' -f $script:ReportDir) | Out-Null }
+                Reply $id 'true'
+            }
+            'open.url' {
+                # Opens a vulnerability's page in the default browser. Only CISA and NVD addresses are allowed.
+                $u = [string]$a.url
+                if ($u -notmatch '^https://(www\.cisa\.gov|nvd\.nist\.gov)/[A-Za-z0-9/_\-\.\?=&%]*$') { ReplyError $id 'That address is not allowed.'; return }
+                Start-Process -FilePath $u | Out-Null
                 Reply $id 'true'
             }
             'traffic.stop' {

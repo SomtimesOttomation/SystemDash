@@ -643,6 +643,9 @@ a.plink:hover { color: var(--accent2); }
 .seat-legend span { display: inline-flex; align-items: center; gap: 5px; }
 .seat-key { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
 
+/* an issue's outside link (CISA) */
+.issue-ext { display: inline-block; margin-top: 3px; font-size: 12px; font-weight: 600; color: var(--accent2); }
+
 /* online pages: the check-now button on the card, the note on the page */
 .pcard-btn { margin-left: 8px; padding: 3px 10px; font-size: 12px; }
 .online-note { margin: -4px 0 12px; }

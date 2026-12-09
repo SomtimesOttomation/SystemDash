@@ -17,7 +17,7 @@ const RULES = {
   gpu: [['Graphics adapter', byText(/status/i)], ['Graphics driver age', byText(/driver is from/i)]],
   network: [['Network connected', byText(/no physical network/i)], ['Wi-Fi signal', byCalc('wifisignal')]],
   battery: [['Battery wear', byCalc('batwear')]],
-  updates: [['Updates installing', byText(/failed/i)], ['Updates recent', byText(/no update has installed/i)]],
+  updates: [['Updates installing', byText(/failed/i)], ['Updates recent', byText(/no update has installed/i)], ['Windows patched', byCalc('patchtuesday')]],
   startup: [['Startup apps', byCalc('startupcount')]],
   services: [['Services', byCalc('svcexit')]],
   stability: [['Crashes', byCalc('crash')], ['Stop codes', byCalc('varied')], ['Hardware errors', byCalc('whea')], ['Display driver', byCalc('tdr')]],
@@ -25,7 +25,7 @@ const RULES = {
   devices: [['Devices', byCalc('devcode')]],
   drivers: [['Driver signatures', byCalc('signed')], ['Driver age', byCalc('drvage')]],
   apps: [],
-  software: [['Software up to date', byCalc('swupdates')], ['WinGet set up', byCalc('wingetterms')]],
+  software: [['Software up to date', byCalc('swupdates')], ['Known exploited', byCalc('kev')], ['WinGet set up', byCalc('wingetterms')]],
 };
 const COLOR = { critical: 'red', warning: 'yellow', info: 'green', '': 'green' };
 const RANK = { green: 0, yellow: 1, red: 2 };

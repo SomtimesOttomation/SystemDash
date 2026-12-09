@@ -489,6 +489,23 @@ function Get-SdCheckUpdates {
         $days = ((Get-Date) - [datetime]$ok[0].date).TotalDays
         if ($days -gt $Limits.updateDays) { Add-SdIssue $r 'warning' ('No update has installed in {0} days.' -f [int]$days) 'Open Settings > Windows Update to see why.' }
     } elseif ($rows.Count) { Add-SdFact $r 'Last update installed' 'None found' }
+    # This month's security update: Patch Tuesday is the second Tuesday. A week after it, a cumulative update should be in.
+    $now = Get-Date
+    $pt = $null
+    foreach ($m in @($now, $now.AddMonths(-1))) {
+        $d = Get-Date -Year $m.Year -Month $m.Month -Day 1 -Hour 0 -Minute 0 -Second 0
+        while ($d.DayOfWeek -ne 'Tuesday') { $d = $d.AddDays(1) }
+        $d = $d.AddDays(7)
+        if ($d -le $now) { $pt = $d; break }
+    }
+    $cu = @($rows | Where-Object { $_.result -like 'Succeeded*' -and $_.title -match 'Cumulative Update' -and $_.title -notmatch '\.NET|Preview' } | Sort-Object { $_.date } -Descending) | Select-Object -First 1
+    if ($pt -and $rows.Count) {
+        $r.extra.patchTuesday = $pt.ToString('yyyy-MM-dd')
+        Add-SdFact $r 'Last security update' $(if ($cu) { $cu.date.Substring(0, 10) } else { 'None found' }) 'patchtuesday'
+        if (($now - $pt).TotalDays -ge $Limits.patchGraceDays -and (-not $cu -or [datetime]$cu.date -lt $pt)) {
+            Add-SdIssue $r 'warning' ('Windows has not installed this month''s security update (Patch Tuesday was {0}).' -f $pt.ToString('MMM d')) 'Open Settings > Windows Update and install the latest cumulative update.' 'patchtuesday'
+        }
+    }
     if ($recentFail.Count) {
         $titles = @($recentFail | ForEach-Object { $_.title } | Sort-Object -Unique)
         Add-SdIssue $r 'warning' ('{0} update install(s) failed in the last 30 days.' -f $recentFail.Count) ('Failed: ' + (($titles | Select-Object -First 3) -join '; '))
@@ -862,6 +879,44 @@ function Get-SdUniGetIgnores {
     }
     return $map
 }
+function Get-SdKev {
+    <# CISA's Known Exploited Vulnerabilities list, downloaded at most once every kevMaxAgeHours and kept in the cache
+       folder. Only called when the person pressed Check for updates. #>
+    param($Limits, $Result)
+    $file = if ($Limits.cacheDir) { Join-Path $Limits.cacheDir 'kev.json' } else { Join-Path $env:TEMP 'SystemDash-kev.json' }
+    $fresh = (Test-Path -LiteralPath $file) -and (((Get-Date) - (Get-Item -LiteralPath $file).LastWriteTime).TotalHours -lt $Limits.kevMaxAgeHours)
+    if (-not $fresh) {
+        try {
+            [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+            $resp = Invoke-WebRequest -Uri 'https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json' -UseBasicParsing -UserAgent $Limits.userAgent -TimeoutSec 60
+            [IO.File]::WriteAllText($file, $resp.Content, (New-Object Text.UTF8Encoding($false)))
+            $Result.extra.kevDownloaded = $true
+        } catch {
+            if (-not (Test-Path -LiteralPath $file)) { Add-SdUnavailable $Result 'CISA Known Exploited Vulnerabilities list' ('Not available: ' + (($_.Exception.Message -split "`r?`n")[0])); return $null }
+            Add-SdUnavailable $Result 'Fresh CISA list' 'Not available: using the saved copy'
+        }
+    }
+    try {
+        $j = [IO.File]::ReadAllText($file) | ConvertFrom-Json
+        $Result.extra.kevVersion = [string]$j.catalogVersion
+        $Result.extra.kevCount = @($j.vulnerabilities).Count
+        return @($j.vulnerabilities)
+    } catch { Add-SdUnavailable $Result 'CISA Known Exploited Vulnerabilities list' 'Not available: the saved copy could not be read'; return $null }
+}
+function Test-SdKevMatch {
+    <# Does a KEV entry (vendorProject, product) name this app? Maker must match the app's name or WinGet id, and the
+       product must appear in the app's name. Chromium entries also cover Chrome, Edge, Brave, Opera and Vivaldi. #>
+    param($App, $Kev)
+    $name = ([string]$App.name).ToLower(); $id = ([string]$App.id).ToLower()
+    $vendor = ([string]$Kev.vendorProject).ToLower(); $product = ([string]$Kev.product).ToLower()
+    if (-not $product -or $product.Length -lt 3) { return $false }
+    if ($product -match '^chromium') { return ($name -match 'chrome|edge|brave|opera|vivaldi' -and $name -notmatch 'webview') }
+    $vfirst = ($vendor -split '[\s,]+')[0]
+    $vendorOk = $vfirst.Length -ge 3 -and ($name.Contains($vfirst) -or $id.Contains($vfirst) -or $name.Contains($vendor))
+    $prodWords = @($product -split '[^a-z0-9\-\+]+' | Where-Object { $_.Length -ge 3 -and $_ -notmatch '^(and|for|the|windows|server|desktop|client|app)$' })
+    $prodOk = $name.Contains($product) -or ($prodWords.Count -and @($prodWords | Where-Object { $name.Contains($_) }).Count -eq $prodWords.Count)
+    return ($vendorOk -and $prodOk)
+}
 function Get-SdCheckSoftware {
     param($Limits)
     $r = New-SdResult 'software' 'Software updates'
@@ -907,7 +962,30 @@ function Get-SdCheckSoftware {
         $cmp = Compare-SdVersion $a.installed $a.available
         if ($null -ne $cmp -and $cmp -le 0) { $hidden++; continue }
         if ($pins.ContainsKey($key) -or ($ign.ContainsKey($key) -and ($ign[$key] -eq '*' -or $ign[$key] -eq $a.available))) { $hidden++; continue }
-        [void]$rows.Add([ordered]@{ name = $a.name; id = $id; installed = $a.installed; available = $a.available; source = $a.source })
+        [void]$rows.Add([ordered]@{ name = $a.name; id = $id; installed = $a.installed; available = $a.available; source = $a.source; kev = '' })
+    }
+    # Known exploited vulnerabilities (CISA KEV): only for apps that have an update, only recent entries. A heuristic:
+    # matched by maker and product name, because Windows apps do not publish which versions each CVE affects.
+    $kev = $null
+    if ($rows.Count) { $kev = Get-SdKev $Limits $r }
+    $kevHits = 0
+    if ($kev) {
+        $since = (Get-Date).AddDays(-$Limits.kevDays)
+        $recent = @($kev | Where-Object { $_.dateAdded -and [datetime]$_.dateAdded -ge $since })
+        foreach ($row in $rows) {
+            $hits = @($recent | Where-Object { Test-SdKevMatch $row $_ } | Sort-Object { $_.dateAdded } -Descending)
+            $row.kev = $(if ($hits.Count) { ($hits[0].cveID + $(if ($hits.Count -gt 1) { ' (+{0})' -f ($hits.Count - 1) } else { '' })) } else { '' })
+            if ($hits.Count) {
+                $kevHits++
+                $h0 = $hits[0]
+                $i = [ordered]@{ sev = 'critical'; check = 'software'; c = 'kev'
+                    text = ('{0} is out of date and CISA lists {1} actively exploited vulnerabilit{2} in it ({3}, added {4}).' -f $row.name, $hits.Count, $(if ($hits.Count -eq 1) { 'y' } else { 'ies' }), $h0.cveID, $h0.dateAdded)
+                    hint = ('Update it now ({0} -> {1}). Possible exposure: SystemDash matches by name and cannot see which versions each CVE affects. {2}' -f $row.installed, $row.available, [string]$h0.shortDescription)
+                    link = ('https://www.cisa.gov/known-exploited-vulnerabilities-catalog?search_api_fulltext=' + $h0.cveID); linkText = 'CISA' }
+                [void]$r.issues.Add($i)
+            }
+        }
+        Add-SdFact $r 'Known exploited (CISA)' $kevHits 'kev'
     }
     $r.extra.apps = @($rows)
     $r.extra.hidden = $hidden
@@ -919,7 +997,7 @@ function Get-SdCheckSoftware {
             $names = (@($rows | Select-Object -First 3 | ForEach-Object { $_.name }) -join ', ')
             Add-SdIssue $r 'warning' ('{0} app{1} have updates.' -f $rows.Count, $(if ($rows.Count -eq 1) { '' } else { 's' })) ('Including ' + $names + '. Update them with UniGetUI or WinGet.') 'swupdates'
         }
-        Add-SdTable $r 'Apps with updates' @((New-SdCol 'name' 'App'), (New-SdCol 'installed' 'Installed'), (New-SdCol 'available' 'Available'), (New-SdCol 'source' 'Source'), (New-SdCol 'id' 'WinGet id')) @($rows) -Filter -Note 'Read only: SystemDash never installs anything. Use UniGetUI (or winget upgrade) to update. Apps you pinned in WinGet or ignored in UniGetUI are left out.'
+        Add-SdTable $r 'Apps with updates' @((New-SdCol 'name' 'App'), (New-SdCol 'installed' 'Installed'), (New-SdCol 'available' 'Available'), (New-SdCol 'kev' 'Known exploited' -Calc 'kev'), (New-SdCol 'source' 'Source'), (New-SdCol 'id' 'WinGet id')) @($rows) -Filter -Note 'Read only: SystemDash never installs anything. Use UniGetUI (or winget upgrade) to update. Apps you pinned in WinGet or ignored in UniGetUI are left out.'
     }
     return $r
 }

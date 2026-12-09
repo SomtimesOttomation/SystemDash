@@ -78,6 +78,7 @@ function build(id) {
         [{ date: ago(3), title: '2024-12 Cumulative Update for Windows 11 Version 24H2 for x64-based Systems (KB5048667)', op: 'Install', result: 'Succeeded', code: '' },
           { date: ago(5), title: 'Security Intelligence Update for Microsoft Defender Antivirus - KB2267602', op: 'Install', result: 'Succeeded', code: '' },
           { date: ago(9), title: 'NVIDIA - Display - 32.0.15.6614', op: 'Install', result: 'Failed', code: '0x80070103' }], { filter: true })];
+      r.facts.push(row('Last security update', ago(3).slice(0, 10), 'patchtuesday'));
       r.issues = [iss('warning', '1 update install(s) failed in the last 30 days.', 'Failed: NVIDIA - Display - 32.0.15.6614')];
       break;
     case 'startup':
@@ -141,8 +142,15 @@ function build(id) {
         .map(([name, id, installed, available, source]) => ({ name, id, installed, available, source }));
       r.extra = { method: 'WinGet PowerShell module', apps, hidden: 4 };
       r.facts = [row('Apps with updates', apps.length, 'swupdates'), row('Hidden by your ignores and pins', 4, 'pins'), row('Checked with', 'WinGet PowerShell module')];
-      r.issues = [iss('warning', `${apps.length} apps have updates.`, 'Including Google Chrome, Mozilla Firefox (x64 en-US), 7-Zip 24.08 (x64). Update them with UniGetUI or WinGet.', 'swupdates')];
-      r.sections = [tbl('Apps with updates', [col('name', 'App'), col('installed', 'Installed'), col('available', 'Available'), col('source', 'Source'), col('id', 'WinGet id')], apps, { filter: true, note: 'Read only: SystemDash never installs anything. Use UniGetUI (or winget upgrade) to update. Apps you pinned in WinGet or ignored in UniGetUI are left out.' })];
+      apps.forEach((a) => { a.kev = ''; });
+      apps[0].kev = 'CVE-2026-11742 (+1)'; apps[2].kev = 'CVE-2026-9134';
+      r.facts.push(row('Known exploited (CISA)', 2, 'kev'));
+      r.issues = [
+        { sev: 'critical', check: 'software', c: 'kev', text: 'Google Chrome is out of date and CISA lists 2 actively exploited vulnerabilities in it (CVE-2026-11742, added 2026-12-02).', hint: 'Update it now (131.0.6778.86 -> 131.0.6778.140). Possible exposure: SystemDash matches by name and cannot see which versions each CVE affects. Google Chromium V8 contains a type confusion vulnerability that allows a remote attacker to execute code via a crafted HTML page.', link: 'https://www.cisa.gov/known-exploited-vulnerabilities-catalog?search_api_fulltext=CVE-2026-11742', linkText: 'CISA' },
+        { sev: 'critical', check: 'software', c: 'kev', text: '7-Zip 24.08 (x64) is out of date and CISA lists 1 actively exploited vulnerability in it (CVE-2026-9134, added 2026-11-18).', hint: 'Update it now (24.08 -> 24.09). Possible exposure: SystemDash matches by name and cannot see which versions each CVE affects.', link: 'https://www.cisa.gov/known-exploited-vulnerabilities-catalog?search_api_fulltext=CVE-2026-9134', linkText: 'CISA' },
+        iss('warning', `${apps.length} apps have updates.`, 'Including Google Chrome, Mozilla Firefox (x64 en-US), 7-Zip 24.08 (x64). Update them with UniGetUI or WinGet.', 'swupdates')];
+      r.extra.kevCount = 1240;
+      r.sections = [tbl('Apps with updates', [col('name', 'App'), col('installed', 'Installed'), col('available', 'Available'), col('kev', 'Known exploited', { c: 'kev' }), col('source', 'Source'), col('id', 'WinGet id')], apps, { filter: true, note: 'Read only: SystemDash never installs anything. Use UniGetUI (or winget upgrade) to update. Apps you pinned in WinGet or ignored in UniGetUI are left out.' })];
       break;
     }
     default: break;
@@ -230,6 +238,7 @@ export async function request(cmd, args) {
     case 'cache.clear': saved.clear(); return true;
     case 'report.save': return { path: `C:\\Users\\you\\AppData\\Local\\SystemDash\\reports\\SystemDash-report-preview.${args.format}`, name: `SystemDash-report-preview.${args.format}`, folder: 'C:\\Users\\you\\AppData\\Local\\SystemDash\\reports', size: String(args.content || '').length };
     case 'report.folder': return true;
+    case 'open.url': window.open(args.url, '_blank', 'noopener'); return true;
     case 'traffic.stop': halted = true; if (running) { running = null; emit('sync', { running: false, pct: 0, cancelled: true }); } emit('traffic', { stopped: true }); return snap();
     case 'traffic.resume': halted = false; emit('traffic', { stopped: false }); liveTick(); return snap();
     case 'update.check': setTimeout(() => emit('update', { running: false, action: 'Check', result: { status: 'current', latest: '0.1.0' } }), 600); return true;

@@ -19,6 +19,10 @@
       "terms": "https://learn.microsoft.com/en-us/windows/package-manager/winget/source"
     },
     {
+      "name": "CISA Known Exploited Vulnerabilities, only when Check for updates is pressed",
+      "terms": "https://www.cisa.gov/kev"
+    },
+    {
       "name": "GitHub releases (update check, only when you ask)",
       "terms": "https://docs.github.com/en/site-policy/github-terms/github-terms-of-service"
     }

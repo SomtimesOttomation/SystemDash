@@ -30,7 +30,8 @@ $limits = @{
     eventDays = 7; eventMax = 300; eventRepeat = 20
 }
 if ($Online) { $ids += 'software' }
-$limits.wingetTimeoutSec = 180
+$limits.wingetTimeoutSec = 180; $limits.kevDays = 120; $limits.kevMaxAgeHours = 20; $limits.patchGraceDays = 7
+$limits.cacheDir = $env:TEMP; $limits.userAgent = 'SystemDash-Test'
 if ($Only) { $ids = @($ids | Where-Object { $Only -contains $_ }) }
 
 $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
