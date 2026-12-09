@@ -92,9 +92,9 @@ function build(id) {
       r.facts = [row('Services', '287 total, 121 running'), row('Automatic but stopped', 4, 'svcstopped')];
       r.sections = [tbl('Automatic services that are not running', [col('name', 'Service'), col('svc', 'Name'), col('state', 'State'), col('trigger', 'Trigger start', { c: 'svctrigger' }), col('delayed', 'Delayed'), col('exit', 'Exit code', { n: true, c: 'svcexit' }), col('failed', 'Failed')],
         [{ name: 'Google Update Service (gupdate)', svc: 'gupdate', state: 'Stopped', trigger: 'No', delayed: 'Yes', exit: 0, failed: 'No' }, { name: 'Software Protection', svc: 'sppsvc', state: 'Stopped', trigger: 'Yes', delayed: 'Yes', exit: 0, failed: 'No' },
-          { name: 'NZXT CAM Service', svc: 'NZXTCAMService', state: 'Stopped', trigger: 'No', delayed: 'No', exit: 1067, failed: 'Yes' }, { name: 'Downloaded Maps Manager', svc: 'MapsBroker', state: 'Stopped', trigger: 'Yes', delayed: 'Yes', exit: 0, failed: 'No' }],
+          { name: 'NZXT CAM Service', svc: 'NZXTCAMService', state: 'Stopped', trigger: 'No', delayed: 'No', exit: 1067, failed: 'Yes', path: '"C:\\Program Files\\NZXT CAM\\resources\\NZXTCAMService.exe"' }, { name: 'Downloaded Maps Manager', svc: 'MapsBroker', state: 'Stopped', trigger: 'Yes', delayed: 'Yes', exit: 0, failed: 'No' }],
         { filter: true, note: 'Trigger-start services stop on their own when idle, which is normal.' })];
-      r.issues = [iss('warning', 'NZXT CAM Service is set to start automatically but stopped with error 1067.', 'Look for the matching error in the event log (Recent errors page).', 'svcexit')];
+      r.issues = [{ ...iss('warning', 'NZXT CAM Service is set to start automatically but stopped with error 1067.', 'Look for the matching error in the event log (Recent errors page).', 'svcexit'), ref: 'service:NZXTCAMService' }];
       break;
     case 'stability':
       r.facts = [row('Last restart', 'Unexpected: blue screen (stop code 0x124)', 'bootcause'), row('Crashes (30 days)', 3, 'crash'), row('Hardware errors', 7, 'whea')];
@@ -121,7 +121,7 @@ function build(id) {
     case 'devices':
       r.facts = [row('Devices with problems', 1, 'devcode')];
       r.sections = [tbl('Devices with problems', [col('name', 'Device'), col('cls', 'Class'), col('code', 'Code', { n: true, c: 'devcode' }), col('what', 'Problem'), col('maker', 'Maker')], [{ name: 'PCI Simple Communications Controller', cls: '', code: 28, what: 'Drivers not installed', maker: '' }])];
-      r.issues = [iss('warning', 'PCI Simple Communications Controller: Drivers not installed (code 28).', 'Device Manager shows the same problem; reinstalling or updating its driver usually fixes it.', 'devcode')];
+      r.issues = [{ ...iss('warning', 'PCI Simple Communications Controller: Drivers not installed (code 28).', 'Device Manager shows the same problem; reinstalling or updating its driver usually fixes it.', 'devcode'), ref: 'device:PCI Simple Communications Controller' }];
       break;
     case 'drivers':
       r.facts = [row('Drivers', '412 (58 from other makers)'), row('Unsigned', 0, 'signed')];
@@ -131,7 +131,10 @@ function build(id) {
       r.issues = [iss('info', '1 drivers from other makers are over 3 years old.', 'Not a problem on its own; worth a look if that hardware misbehaves.', 'drvage')];
       break;
     case 'apps':
-      r.facts = [row('Installed apps', 6), row('Newest', 'Steam (2024-12-01)')];
+      r.facts = [row('Installed apps', 7), row('Newest', 'Steam (2024-12-01)')];
+      r.extra = { owners: [
+        { key: 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\{8C4B9F21-7A3E-4D55-9E2C-1B6F0A9D3E77}', name: 'NZXT CAM', publisher: 'NZXT, Inc.', folders: ['c:\\program files\\nzxt cam'], repair: true, uninstall: true },
+        { key: 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Steam', name: 'Steam', publisher: 'Valve Corporation', folders: ['c:\\program files (x86)\\steam'], repair: false, uninstall: true }] };
       r.sections = [tbl('Installed apps', [col('name', 'Name'), col('version', 'Version'), col('publisher', 'Publisher'), col('installed', 'Installed'), col('sizeMB', 'Size (MB)', { n: true, c: 'appsize' }), col('scope', 'For')],
         [['7-Zip 24.08 (x64)', '24.08', 'Igor Pavlov', '2024-08-11', 5.8], ['Discord', '1.0.9173', 'Discord Inc.', '2024-11-20', 92.1], ['Mozilla Firefox (x64 en-US)', '133.0', 'Mozilla', '', 248.3], ['NVIDIA Graphics Driver 566.14', '566.14', 'NVIDIA Corporation', '2024-11-28', null], ['Steam', '2.10.91.91', 'Valve Corporation', '2024-12-01', null], ['Visual Studio Code', '1.95.3', 'Microsoft Corporation', '2024-11-14', 389.2]]
           .map(([name, version, publisher, installed, sizeMB], i) => ({ name, version, publisher, installed, sizeMB, scope: i % 3 ? 'All users' : 'You' })), { filter: true, note: 'From the registry\'s uninstall lists. Store apps are not listed.' })];
@@ -239,6 +242,9 @@ export async function request(cmd, args) {
     case 'report.save': return { path: `C:\\Users\\you\\AppData\\Local\\SystemDash\\reports\\SystemDash-report-preview.${args.format}`, name: `SystemDash-report-preview.${args.format}`, folder: 'C:\\Users\\you\\AppData\\Local\\SystemDash\\reports', size: String(args.content || '').length };
     case 'report.folder': return true;
     case 'open.url': window.open(args.url, '_blank', 'noopener'); return true;
+    case 'open.windows': return true;
+    case 'app.plan': return { name: 'NZXT CAM', command: args.action === 'repair' ? 'msiexec.exe /fa {8C4B9F21-7A3E-4D55-9E2C-1B6F0A9D3E77}' : 'MsiExec.exe /X{8C4B9F21-7A3E-4D55-9E2C-1B6F0A9D3E77}' };
+    case 'app.run': if (halted) throw new Error('SystemDash is paused. Resume first.'); return { started: true, name: 'NZXT CAM' };
     case 'traffic.stop': halted = true; if (running) { running = null; emit('sync', { running: false, pct: 0, cancelled: true }); } emit('traffic', { stopped: true }); return snap();
     case 'traffic.resume': halted = false; emit('traffic', { stopped: false }); liveTick(); return snap();
     case 'update.check': setTimeout(() => emit('update', { running: false, action: 'Check', result: { status: 'current', latest: '0.1.0' } }), 600); return true;

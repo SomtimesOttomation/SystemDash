@@ -649,3 +649,11 @@ a.plink:hover { color: var(--accent2); }
 /* online pages: the check-now button on the card, the note on the page */
 .pcard-btn { margin-left: 8px; padding: 3px 10px; font-size: 12px; }
 .online-note { margin: -4px 0 12px; }
+/* the app an issue belongs to, with its actions */
+.owner { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-top: 6px; font-size: 12px; }
+.owner-btns { display: inline-flex; flex-wrap: wrap; gap: 6px; }
+.btn.sm { padding: 3px 10px; font-size: 12px; min-height: 0; }
+.btn.danger { color: var(--crit); border-color: color-mix(in srgb, var(--crit) 40%, var(--line)); }
+.btn.danger:not(.sm) { background: var(--crit); color: #fff; border-color: var(--crit); }
+pre.cmd { white-space: pre-wrap; overflow-wrap: anywhere; background: var(--surface2); padding: 10px 12px; border-radius: 8px; font-size: 12px; }
+.confirm-row { display: flex; gap: 8px; justify-content: flex-end; margin-top: 12px; }

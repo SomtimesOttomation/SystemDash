@@ -5,6 +5,7 @@ import { h, ago, fmtBytes } from './util.js';
 import * as S from './store.js';
 import { calc } from './formulas.js';
 import * as bridge from './bridge.js';
+import { ownerActions } from './appowner.js';
 
 // ---- small pieces ------------------------------------------------------------------------------------------------
 export const emptyState = (title, body, action) =>
@@ -44,7 +45,9 @@ export function issueList(issues, { link = false } = {}) {
         h('span', i.c ? { ...calc(i.c) } : null, i.text),
         i.hint ? h('small', null, i.hint) : null,
         // a vulnerability's page (CISA or NVD only; the backend checks the address and opens the default browser)
-        i.link ? h('a', { class: 'issue-ext', href: i.link, onclick: (e) => { e.preventDefault(); e.stopPropagation(); bridge.request('open.url', { url: i.link }).catch(() => {}); } }, `${i.linkText || 'Details'} \u2197`) : null),
+        i.link ? h('a', { class: 'issue-ext', href: i.link, onclick: (e) => { e.preventDefault(); e.stopPropagation(); bridge.request('open.url', { url: i.link }).catch(() => {}); } }, `${i.linkText || 'Details'} \u2197`) : null,
+        // a service or device problem: the app it belongs to, with Repair / Uninstall (confirmed each time)
+        i.ref ? ownerActions(i.ref) : null),
       link && pg ? h('a', { class: 'issue-go', href: `#/p/${pg.id}` }, `${pg.short || pg.title} ›`) : null);
   }));
 }

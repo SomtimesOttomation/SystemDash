@@ -62,10 +62,12 @@ function Add-SdTable {
 }
 function Add-SdIssue {
     # sev: critical, warning or info. key: a stable name so the page can link and the summary can count.
-    param($Result, [ValidateSet('critical', 'warning', 'info')][string]$Sev, [string]$Text, [string]$Hint = '', [string]$Calc = '')
+    # ref: what the issue is about ('service:<name>', 'device:<name>'), so the page can find the app it belongs to.
+    param($Result, [ValidateSet('critical', 'warning', 'info')][string]$Sev, [string]$Text, [string]$Hint = '', [string]$Calc = '', [string]$Ref = '')
     $i = [ordered]@{ sev = $Sev; text = $Text; check = $Result.id }
     if ($Hint) { $i.hint = $Hint }
     if ($Calc) { $i.c = $Calc }
+    if ($Ref) { $i.ref = $Ref }
     [void]$Result.issues.Add($i)
 }
 function Add-SdUnavailable {
@@ -583,11 +585,11 @@ function Get-SdCheckServices {
         # Trigger-start services stop on their own when idle; that is normal.
         $trig = Test-Path -LiteralPath ('HKLM:\SYSTEM\CurrentControlSet\Services\{0}\TriggerInfo' -f $s.Name)
         $failed = [int]$s.ExitCode -ne 0 -and [int]$s.ExitCode -ne 1077
-        [ordered]@{ name = $s.DisplayName; svc = $s.Name; state = $s.State; trigger = $(if ($trig) { 'Yes' } else { 'No' }); delayed = $(if ($s.DelayedAutoStart) { 'Yes' } else { 'No' }); exit = [int]$s.ExitCode; failed = $(if ($failed) { 'Yes' } else { 'No' }) }
+        [ordered]@{ name = $s.DisplayName; svc = $s.Name; state = $s.State; trigger = $(if ($trig) { 'Yes' } else { 'No' }); delayed = $(if ($s.DelayedAutoStart) { 'Yes' } else { 'No' }); exit = [int]$s.ExitCode; failed = $(if ($failed) { 'Yes' } else { 'No' }); path = [string]$s.PathName }
     }
     $stopped = @($stopped)
     $bad = @($stopped | Where-Object { $_.failed -eq 'Yes' -and $_.trigger -eq 'No' })
-    foreach ($b in $bad) { Add-SdIssue $r 'warning' ('{0} is set to start automatically but stopped with error {1}.' -f $b.name, $b.exit) 'Look for the matching error in the event log (Recent errors page).' 'svcexit' }
+    foreach ($b in $bad) { Add-SdIssue $r 'warning' ('{0} is set to start automatically but stopped with error {1}.' -f $b.name, $b.exit) 'Look for the matching error in the event log (Recent errors page).' 'svcexit' ('service:' + $b.svc) }
     Add-SdFact $r 'Services' ('{0} total, {1} running' -f @($svcs).Count, @($svcs | Where-Object { $_.State -eq 'Running' }).Count)
     Add-SdFact $r 'Automatic but stopped' $stopped.Count 'svcstopped'
     Add-SdTable $r 'Automatic services that are not running' @((New-SdCol 'name' 'Service'), (New-SdCol 'svc' 'Name'), (New-SdCol 'state' 'State'), (New-SdCol 'trigger' 'Trigger start' -Calc 'svctrigger'), (New-SdCol 'delayed' 'Delayed'), (New-SdCol 'exit' 'Exit code' -Num -Calc 'svcexit'), (New-SdCol 'failed' 'Failed')) $stopped -Filter -Note 'Trigger-start services stop on their own when idle, which is normal.'
@@ -739,8 +741,8 @@ function Get-SdCheckDevices {
         $c = [int]$d.ConfigManagerErrorCode
         if ($c -eq 45) { continue }      # remembered but unplugged: normal
         $what = if ($codes.ContainsKey($c)) { $codes[$c] } else { 'Problem' }
-        if ($c -eq 22) { Add-SdIssue $r 'info' ('{0} is disabled.' -f $d.Name) '' 'devcode' }
-        else { Add-SdIssue $r 'warning' ('{0}: {1} (code {2}).' -f $d.Name, $what, $c) 'Device Manager shows the same problem; reinstalling or updating its driver usually fixes it.' 'devcode' }
+        if ($c -eq 22) { Add-SdIssue $r 'info' ('{0} is disabled.' -f $d.Name) '' 'devcode' ('device:' + $d.Name) }
+        else { Add-SdIssue $r 'warning' ('{0}: {1} (code {2}).' -f $d.Name, $what, $c) 'Device Manager shows the same problem; reinstalling or updating its driver usually fixes it.' 'devcode' ('device:' + $d.Name) }
         [ordered]@{ name = $d.Name; cls = $d.PNPClass; code = $c; what = $what; maker = $d.Manufacturer }
     }
     $rows = @($rows)
@@ -774,6 +776,20 @@ function Get-SdCheckDrivers {
     return $r
 }
 
+function Get-SdFolderOf {
+    <# The folder of a path in an install location, icon or command ("C:\X\a.exe",0 / "C:\X\a.exe" /S / C:\X\).
+       Empty for Windows' own folders (msiexec, rundll32), which would tie everything to everything. #>
+    param([string]$Text)
+    if (-not $Text) { return '' }
+    $t = $Text.Trim()
+    if ($t.StartsWith('"')) { $t = $t.Substring(1, [Math]::Max(0, $t.IndexOf('"', 1) - 1)) }
+    elseif ($t -match '^(.+?\.(exe|ico|dll))') { $t = $Matches[1] }
+    $t = ($t -split ',')[0].Trim()
+    if (-not $t -or $t -notmatch '^[A-Za-z]:\\') { return '' }
+    $dir = if ($t -match '\.(exe|ico|dll)$') { Split-Path $t -Parent } else { $t.TrimEnd('\') }
+    if ($dir -match '^[A-Za-z]:\\Windows(\\|$)' -or $dir.Length -le 3) { return '' }
+    return $dir.ToLower()
+}
 function Get-SdCheckApps {
     param($Limits)
     $r = New-SdResult 'apps' 'Installed apps'
@@ -784,6 +800,7 @@ function Get-SdCheckApps {
         @{ P = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall'; S = 'You' }
     )
     $seen = @{}
+    $owners = New-Object System.Collections.ArrayList
     $rows = New-Object System.Collections.ArrayList
     foreach ($k in $keys) {
         if (-not (Test-Path -LiteralPath $k.P)) { continue }
@@ -795,8 +812,16 @@ function Get-SdCheckApps {
             $inst = ConvertFrom-SdDmtfOrDate $p.InstallDate
             $kb = 0; try { $kb = [double]$p.EstimatedSize } catch { }
             [void]$rows.Add([ordered]@{ name = ([string]$p.DisplayName).Trim(); version = [string]$p.DisplayVersion; publisher = ([string]$p.Publisher).Trim(); installed = Format-SdDate $inst; sizeMB = $(if ($kb) { [Math]::Round($kb / 1024, 1) } else { $null }); scope = $k.S })
+            # what the page needs to tie a service, startup item or device to this app, and whether it can be
+            # repaired or uninstalled (the backend reads the commands again itself before running anything)
+            $folders = @()
+            foreach ($v in @($p.InstallLocation, $p.DisplayIcon, $p.UninstallString)) { $f = Get-SdFolderOf ([string]$v); if ($f) { $folders += $f } }
+            $isMsi = ($p.WindowsInstaller -eq 1) -and ($sub.PSChildName -match '^\{[0-9A-Fa-f\-]{36}\}$')
+            [void]$owners.Add([ordered]@{ key = ($k.P + '\' + $sub.PSChildName); name = ([string]$p.DisplayName).Trim(); publisher = ([string]$p.Publisher).Trim(); folders = @($folders | Sort-Object -Unique)
+                repair = [bool](($isMsi -or $p.ModifyPath) -and $p.NoRepair -ne 1); uninstall = [bool]($p.UninstallString -and $p.NoRemove -ne 1) })
         }
     }
+    $r.extra.owners = @($owners)
     Add-SdFact $r 'Installed apps' $rows.Count
     $newest = @($rows | Where-Object { $_.installed } | Sort-Object { $_.installed } -Descending | Select-Object -First 1)
     if ($newest.Count) { Add-SdFact $r 'Newest' ('{0} ({1})' -f $newest[0].name, $newest[0].installed) }

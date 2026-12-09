@@ -362,6 +362,40 @@ function Get-UpdateEvents {
     return $list
 }
 
+# ---------------------------------------------------------------- app repair / uninstall (asked for, each time)
+function Get-AppActionPlan {
+    <# Reads an uninstall entry and works out the command for Repair or Uninstall. The key must be one of Windows'
+       three uninstall lists; the page only names it. Never the "quiet" uninstall string: the app's own uninstaller
+       always shows its own window. Returns @{ name; exe; args; display } or @{ error }. #>
+    param([string]$Key, [string]$Action)
+    if (@('repair', 'uninstall') -notcontains $Action) { return @{ error = 'unknown action' } }
+    if ($Key -notmatch '^(HKLM:\\SOFTWARE\\Microsoft|HKLM:\\SOFTWARE\\WOW6432Node\\Microsoft|HKCU:\\Software\\Microsoft)\\Windows\\CurrentVersion\\Uninstall\\[^\\]+$') { return @{ error = 'That is not an installed app.' } }
+    $p = $null
+    try { $p = Get-ItemProperty -LiteralPath $Key -ErrorAction Stop } catch { return @{ error = 'That app is no longer installed.' } }
+    $name = [string]$p.DisplayName
+    $guid = Split-Path $Key -Leaf
+    if ($Action -eq 'repair') {
+        if ($p.NoRepair -eq 1) { return @{ error = "$name cannot be repaired." } }
+        if ($p.WindowsInstaller -eq 1 -and $guid -match '^\{[0-9A-Fa-f\-]{36}\}$') {
+            $exe = Join-Path $env:SystemRoot 'System32\msiexec.exe'; $argText = "/fa $guid"
+            return @{ name = $name; exe = $exe; args = $argText; display = "msiexec.exe $argText" }
+        }
+        $cmd = [string]$p.ModifyPath
+        if (-not $cmd) { return @{ error = "$name has no repair option." } }
+    } else {
+        if ($p.NoRemove -eq 1) { return @{ error = "$name cannot be uninstalled from here." } }
+        $cmd = [string]$p.UninstallString
+        if (-not $cmd) { return @{ error = "$name has no uninstaller." } }
+    }
+    $cmd = $cmd.Trim()
+    if ($cmd.StartsWith('"')) { $end = $cmd.IndexOf('"', 1); $exe = $cmd.Substring(1, $end - 1); $argText = $cmd.Substring($end + 1).Trim() }
+    elseif ($cmd -match '^(.+?\.exe)(\s+(.*))?$') { $exe = $Matches[1]; $argText = [string]$Matches[3] }
+    else { $exe = $cmd; $argText = '' }
+    if ($exe -match '^msiexec(\.exe)?$') { $exe = Join-Path $env:SystemRoot 'System32\msiexec.exe' }
+    if (-not (Test-Path -LiteralPath $exe)) { return @{ error = "The program it names was not found: $exe" } }
+    return @{ name = $name; exe = $exe; args = $argText; display = $cmd }
+}
+
 # ---------------------------------------------------------------- reports (export)
 function Get-ReportPath {
     param([string]$Format)
@@ -592,6 +626,38 @@ function Invoke-DashCommand {
                 if ($u -notmatch '^https://(www\.cisa\.gov|nvd\.nist\.gov)/[A-Za-z0-9/_\-\.\?=&%]*$') { ReplyError $id 'That address is not allowed.'; return }
                 Start-Process -FilePath $u | Out-Null
                 Reply $id 'true'
+            }
+            'open.windows' {
+                # Opens a Windows page; changes nothing. Installed apps (Settings) or Services.
+                switch ([string]$a.page) {
+                    'apps' { Start-Process -FilePath 'ms-settings:appsfeatures' | Out-Null }
+                    'services' { Start-Process -FilePath 'services.msc' | Out-Null }
+                    default { ReplyError $id 'unknown page'; return }
+                }
+                Reply $id 'true'
+            }
+            'app.plan' {
+                # {key, action}: what Repair or Uninstall would run, read fresh from the registry, for the confirm dialog
+                $plan = Get-AppActionPlan ([string]$a.key) ([string]$a.action)
+                if ($plan.error) { ReplyError $id $plan.error; return }
+                Reply $id (ConvertTo-Json @{ name = $plan.name; command = $plan.display } -Compress)
+            }
+            'app.run' {
+                # {key, action, confirmed}: the ONE thing in SystemDash that changes the PC. Only after the person
+                # confirmed this exact app and command in the page's dialog; never while paused; never elevated by us
+                # (an uninstaller that needs admin shows Windows' own prompt). Logged in the traffic panel.
+                if ($script:Shared.Halted) { ReplyError $id 'SystemDash is paused. Resume first.'; return }
+                if (-not [bool]$a.confirmed) { ReplyError $id 'Not confirmed.'; return }
+                $plan = Get-AppActionPlan ([string]$a.key) ([string]$a.action)
+                if ($plan.error) { ReplyError $id $plan.error; return }
+                $sp = @{ FilePath = $plan.exe }
+                if ($plan.args) { $sp.ArgumentList = $plan.args }
+                Start-Process @sp | Out-Null
+                $hs = 'App actions (you started)'
+                if (-not $script:Shared.ByHost.ContainsKey($hs)) { $script:Shared.ByHost[$hs] = @{ requests = 0; bytes = [long]0; errors = 0 } }
+                $script:Shared.ByHost[$hs].requests++
+                [void]$script:Shared.Last.Insert(0, @{ at = (Get-Date).ToString('o'); key = ('{0}: {1}' -f [string]$a.action, $plan.name); host = $hs; bytes = 0; ms = 0; ok = $true })
+                Reply $id (ConvertTo-Json @{ started = $true; name = $plan.name } -Compress)
             }
             'traffic.stop' {
                 Stop-DashTraffic
