@@ -4,22 +4,27 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta http-equiv="Content-Security-Policy"
-        content="default-src 'self'; img-src 'self' data: https://sysdash.cache; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'">
+        content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'">
   <title>System</title>
   <link rel="stylesheet" href="css/app.css">
 </head>
 <body>
-  <!-- NBADash's page layout (the gold standard): top bar, kill-switch bar, sync strip, team banner, week bar,
-       the shared navigation bar (docs/NAVBAR-SPEC.md), then the view. Change the names, not the structure. -->
+  <!-- NBADash's page layout (the gold standard): top bar, kill-switch bar, run progress strip (NBADash's sync strip),
+       the shared navigation bar (NAVBAR-SPEC.md), then the view. A tool dash has no banner or week bar, so the
+       navigation bar docks straight under the top bar / strips. -->
   <div id="app">
     <div id="chrome">
     <header id="topbar">
       <button id="brand" class="brand" type="button" title="System">
         <span class="brand-mark" aria-hidden="true"></span>
-        <span class="brand-text">Sample <b>Dash</b></span>
+        <span class="brand-text">System<b>Dash</b></span>
       </button>
       <nav id="nav" class="nav" aria-label="Sections">
-        <a href="#/standings" data-route="standings">Standings</a>
+        <a href="#/p/stability" data-route="stability">Stability</a>
+        <a href="#/p/events" data-route="events">Errors</a>
+        <a href="#/p/devices" data-route="devices">Devices</a>
+        <a href="#/p/startup" data-route="startup">Startup</a>
+        <a href="#/p/apps" data-route="apps">Apps</a>
       </nav>
       <div class="topbar-right">
         <button id="btn-version" class="ver-btn" type="button" hidden title="Check for updates"></button>
@@ -28,9 +33,6 @@
     </header>
     <div id="haltbar" class="haltbar" hidden role="status"></div>
     <div id="syncbar" class="syncbar" hidden role="status"><div class="syncbar-fill"></div><span class="syncbar-text"></span></div>
-    <nav id="leaguebar" class="leaguebar" aria-label="Leagues" hidden></nav>
-    <nav id="banner" class="banner" aria-label="Teams"></nav>
-    <nav id="weekbar" class="weekbar" aria-label="Weeks" hidden></nav>
     <div class="navpill-row">
       <div id="navpill" class="navpill" role="navigation" aria-label="Page navigation">
         <button id="btn-back" class="np-btn" type="button" title="Back (Alt+Left)" aria-label="Back"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
@@ -40,7 +42,7 @@
         <span class="np-sep" aria-hidden="true"></span>
         <div class="psearch">
           <div id="psearch-ghost" class="psearch-ghost" aria-hidden="true"></div>
-          <input id="psearch" type="search" placeholder="Search teams and players..." autocomplete="off" spellcheck="false" aria-label="Search teams and players">
+          <input id="psearch" type="search" placeholder="Search pages, apps, services, devices..." autocomplete="off" spellcheck="false" aria-label="Search pages, apps, services and devices">
           <div id="psearch-results" class="psearch-results" hidden></div>
         </div>
         <span class="np-sep" aria-hidden="true"></span>

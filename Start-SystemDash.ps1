@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    Sample dash on its own: a WebView2 window around modules\SystemDash.Host.psm1.
+    SystemDash on its own: a WebView2 window around modules\SystemDash.Host.psm1.
 .DESCRIPTION
     Windows PowerShell 5.1. This is the whole "thin host" a dash needs to run standalone under DashLauncher's dash
     contract: make the window and WebView2, build the context, call the backend. DashLauncher does the same for its tab.
@@ -60,7 +60,7 @@ $context = [pscustomobject]@{
 Import-Module (Join-Path $Root 'modules\SystemDash.Host.psm1') -Force
 $init = Initialize-Dash -Context $context
 if (-not $init.Ok) {
-    $why = if ($init.Reason -eq 'locked') { 'The Sample dash is already open, in its own window or in DashLauncher.' } else { "The Sample dash could not start: $($init.Reason)" }
+    $why = if ($init.Reason -eq 'locked') { 'SystemDash is already open, in its own window or in DashLauncher.' } else { "SystemDash could not start: $($init.Reason)" }
     [Windows.Forms.MessageBox]::Show($why, $Title, 'OK', 'Information') | Out-Null
     exit 1
 }
@@ -89,7 +89,7 @@ $webView.add_WebMessageReceived({
     try { $msg = $a.WebMessageAsJson | ConvertFrom-Json } catch { return }
     Invoke-DashCommand -Message $msg
 })
-$webView.add_NavigationStarting({ param($s, $a) if ($a.Uri -notmatch '^https://sample\.(ui|cache)/') { $a.Cancel = $true } })
+$webView.add_NavigationStarting({ param($s, $a) if ($a.Uri -notmatch '^https://sysdash\.(ui|cache)/') { $a.Cancel = $true } })
 
 $timer = New-Object Windows.Forms.Timer
 $timer.Interval = 250
