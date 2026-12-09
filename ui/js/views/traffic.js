@@ -1,5 +1,5 @@
-// The hidden traffic counter: NBADash's panel (open for, requests, data, by kind), plus requests per server and the
-// last 40 requests. Opened by clicking the brand five times within 3 seconds, as in NBADash, or from Settings > Data.
+// The hidden traffic counter: NBADash's panel. For SystemDash a "request" is one check read from this PC; the
+// "servers" are where it reads from (CIM/WMI, event log, registry, Windows Update); live readings are counted apart. Opened by clicking the brand five times within 3 seconds, as in NBADash, or from Settings > Data.
 import * as bridge from '../bridge.js';
 import { h, fmtBytes, fmtDuration } from '../util.js';
 import { overlay } from './settings.js';
@@ -20,20 +20,21 @@ export function openTraffic() {
     body.replaceChildren(
       h('dl', { class: 'kv' },
         h('dt', null, 'Open for'), h('dd', null, fmtDuration(t.uptimeSec)),
-        h('dt', null, 'Requests'), h('dd', null, `${t.requests} (${t.errors || 0} failed)`),
-        h('dt', null, 'Downloaded'), h('dd', null, fmtBytes(t.bytes)),
-        h('dt', null, 'Last request'), h('dd', null, t.last || '—')),
+        h('dt', null, 'Checks run'), h('dd', null, `${t.requests} (${t.errors || 0} failed)`),
+        h('dt', null, 'Live readings'), h('dd', null, `${t.samples || 0}${t.liveOn ? ' (running)' : ''}`),
+        h('dt', null, 'Results'), h('dd', null, fmtBytes(t.bytes)),
+        h('dt', null, 'Last check'), h('dd', null, t.last || '—')),
       h('table', { class: 'tbl', style: { marginTop: '12px' } },
-        h('thead', null, h('tr', null, ['Kind', 'Requests', 'Data'].map((c) => h('th', null, c)))),
+        h('thead', null, h('tr', null, ['Check', 'Runs', 'Result size'].map((c) => h('th', null, c)))),
         h('tbody', null, rows.map(([k, v]) => h('tr', null, h('td', null, k), h('td', null, v.requests), h('td', null, fmtBytes(v.bytes)))))),
       h('table', { class: 'tbl', style: { marginTop: '12px' } },
-        h('thead', null, h('tr', null, ['Server', 'Requests', 'Data', 'Failed'].map((c) => h('th', null, c)))),
+        h('thead', null, h('tr', null, ['Read from', 'Runs', 'Result size', 'Failed'].map((c) => h('th', null, c)))),
         h('tbody', null, hosts.map(([k, v]) => h('tr', null, h('td', null, k), h('td', null, v.requests), h('td', null, fmtBytes(v.bytes)), h('td', null, v.errors))))),
-      h('details', { style: { marginTop: '12px' } }, h('summary', null, `Last ${last.length} requests`),
+      h('details', { style: { marginTop: '12px' } }, h('summary', null, `Last ${last.length} checks`),
         h('table', { class: 'tbl', style: { marginTop: '8px' } },
           h('thead', null, h('tr', null, ['Time', 'What', 'Size', 'Took', 'Result'].map((c) => h('th', null, c)))),
           h('tbody', null, last.map((r) => h('tr', null, h('td', null, new Date(r.at).toLocaleTimeString()), h('td', null, r.key), h('td', null, fmtBytes(r.bytes)), h('td', null, `${r.ms} ms`), h('td', null, r.ok ? 'OK' : 'failed')))))),
-      h('p', null, h('small', null, 'Counted by the dash itself, the same numbers DashLauncher shows. Update checks to GitHub are not counted.')));
+      h('p', null, h('small', null, 'Counted by the dash itself, the same numbers DashLauncher shows. Everything here is read from this PC; the update check to GitHub is not counted.')));
   };
   overlay((close) => {
     const stop = () => clearInterval(timer);

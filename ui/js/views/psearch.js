@@ -1,31 +1,45 @@
 // Search box in the navigation bar: NBADash's views/psearch.js (ghost completion, "/" to focus, Esc to clear,
-// arrows + Enter, Tab or Right arrow to accept the suggestion, recent picks), searching what the Sample has locally:
-// every club in every league, and the players of club pages already loaded. A real dash decides what it searches and
-// may ask its source when the local answer is thin (NBADash asks ESPN after 3 letters).
+// arrows + Enter, Tab or Right arrow to accept the suggestion, recent picks). SystemDash searches its pages (by name
+// and by words such as "bsod" or "xmp") and what the saved results list: apps, services, startup items, devices,
+// drivers, event sources and update titles. Nothing leaves the PC.
 import * as S from '../store.js';
 import { h } from '../util.js';
-import { teamLogo } from '../components.js';
 
 const RECENT_KEY = 'sysdash.recentSearch';
 const recents = () => { try { return JSON.parse(localStorage.getItem(RECENT_KEY)) || []; } catch { return []; } };
 const clearRecents = () => { try { localStorage.removeItem(RECENT_KEY); } catch { /* ignore */ } };
 const remember = (it) => {
-  try { localStorage.setItem(RECENT_KEY, JSON.stringify([{ id: it.id, name: it.name, team: it.team, sub: it.sub, href: it.href }, ...recents().filter((r) => r.id !== it.id)].slice(0, 6))); } catch { /* ignore */ }
+  try { localStorage.setItem(RECENT_KEY, JSON.stringify([{ id: it.id, name: it.name, sub: it.sub, href: it.href }, ...recents().filter((r) => r.id !== it.id)].slice(0, 6))); } catch { /* ignore */ }
 };
 // Lower case without accents, so "e" finds "é".
 export const fold = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 
+// Which table column names an item, per check, and what to show under it.
+const LISTS = {
+  apps: { col: 'name', sub: (r) => ['App', r.publisher, r.version].filter(Boolean).join(' \u00b7 ') },
+  services: { col: 'name', sub: (r) => ['Service', r.state].filter(Boolean).join(' \u00b7 ') },
+  startup: { col: 'name', sub: (r) => ['Starts with Windows', r.where].filter(Boolean).join(' \u00b7 ') },
+  devices: { col: 'name', sub: (r) => ['Device problem', r.what].filter(Boolean).join(' \u00b7 ') },
+  drivers: { col: 'name', sub: (r) => ['Driver', r.provider, r.version].filter(Boolean).join(' \u00b7 ') },
+  events: { col: 'source', sub: (r) => [`Event ${r.id}`, `${r.count}x`, r.level].filter(Boolean).join(' \u00b7 ') },
+  updates: { col: 'title', sub: (r) => ['Update', r.date, r.result].filter(Boolean).join(' \u00b7 ') },
+};
 function index() {
-  const items = S.state.teams.map((t) => ({ id: `t:${t.abbr}`, name: t.name, team: t.abbr, href: `#/team/${t.abbr}`,
-    sub: [t.abbr, S.league(t.league)?.name].filter(Boolean).join(' · ') }));
-  S.state.teamFiles.forEach((f, abbr) => (f?.players || []).forEach((p) => items.push({ id: `p:${p.id}`, name: p.name, team: abbr, href: `#/team/${abbr}`, sub: [abbr, p.pos].filter(Boolean).join(' · ') })));
+  const items = S.PAGES.map((p) => ({ id: `pg:${p.id}`, name: p.title, href: `#/p/${p.id}`, sub: 'Page', words: p.words || '' }));
+  S.state.results.forEach((r, id) => {
+    const l = LISTS[id]; const pg = S.pageOfCheck(id); if (!l || !pg) return;
+    (r.sections || []).filter((s) => s.kind === 'table' && (s.cols || []).some((c) => c.k === l.col)).forEach((s) => (s.rows || []).forEach((row, i) => {
+      const name = String(row[l.col] ?? '').trim(); if (!name) return;
+      items.push({ id: `${id}:${i}:${name}`, name, href: `#/p/${pg.id}`, sub: l.sub(row) });
+    }));
+  });
   return items;
 }
 function search(q) {
   const words = fold(q).split(' ').filter(Boolean);
   if (!words.length) return [];
   const score = (it) => { const n = fold(it.name); return n.startsWith(words[0]) ? 0 : n.split(' ').some((w) => w.startsWith(words[0])) ? 1 : 2; };
-  return index().filter((it) => { const n = fold(`${it.name} ${it.team}`); return words.every((w) => n.includes(w)); })
+  return index().filter((it) => { const n = fold(`${it.name} ${it.words || ''}`); return words.every((w) => n.includes(w)); })
     .sort((a, b) => score(a) - score(b) || a.name.localeCompare(b.name)).slice(0, 12);
 }
 
@@ -53,7 +67,6 @@ export function initSearch() {
   const close = () => { box.hidden = true; active = -1; };
   const go = (it) => { remember(it); input.value = ''; ghost.textContent = ''; close(); input.blur(); location.hash = it.href; };
   const rowFor = (it, i) => h('li', { class: `ps-row ${i === active ? 'active' : ''}`, role: 'option', onmousedown: (e) => e.preventDefault(), onclick: () => go(it) },
-    it.team ? teamLogo(it.team, 30) : null,
     h('span', { class: 'ps-name' }, h('b', null, highlight(it.name, input.value)), h('small', null, it.sub)));
 
   // Grey completion text after what was typed: the top suggestion's name, accepted with Tab or the right arrow.
@@ -103,5 +116,5 @@ export function initSearch() {
   document.addEventListener('keydown', (e) => {
     if (e.key === '/' && document.activeElement === document.body) { e.preventDefault(); input.focus(); }
   });
-  S.subscribe((t) => { if ((t.has('team') || t.has('teams')) && !box.hidden) draw(); });
+  S.subscribe((t) => { if (t.has('checks') && !box.hidden) draw(); });
 }

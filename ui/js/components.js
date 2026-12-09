@@ -1,190 +1,13 @@
-// Shared building blocks: logos, status pills, game cards, the team banner and week bar. Copied from NBADash's
-// components.js (the gold standard); only the NBA-specific parts are left out (headshots, leaders, live box score lines).
-import { h, asArray, fmtTime, fmtDayShort, etKey, num } from './util.js';
+// Shared building blocks: severity chips, issue lists, the generic result sections (key/value lists and sortable
+// tables), live meters and sparklines, overview cards. NBADash's card, table and section styles (app.css unchanged);
+// the sports pieces (logos, game cards, team banner, week bar) are gone.
+import { h, ago, fmtBytes } from './util.js';
 import * as S from './store.js';
-
-export const teamColor = (t) => (t && t.color ? `#${t.color}` : '#6b7280');
-
-// ---- logo ------------------------------------------------------------------------------------
-// NBADash loads each team's logo from the dash's cache host (https://<id>.cache/logos/...), saved there by its sync, and
-// falls back to initials in the team colour. The Sample draws a shield instead, so it downloads nothing.
-//
-// Wide logos: NBADash's logos are square, so they fill their box. Some leagues' artwork is wider than tall with built-in
-// margins (the NHL's SVGs are 3:2), so it draws about a third smaller in the same box. Scale such logos up inside their
-// box (NHLDash uses `transform: scale(1.32)` on the img) and keep `pointer-events: none` on the img and a higher z-index
-// on the favourite star (.tile-star), or the enlarged logo covers the star and it can no longer be clicked.
-function shield(abbr, color) {
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><path d="M32 4 56 12v20c0 14-10 23-24 28C18 55 8 46 8 32V12z" fill="${color}"/><path d="M32 10 50 16v16c0 10-7 17-18 21-11-4-18-11-18-21V16z" fill="none" stroke="#fff" stroke-opacity=".55" stroke-width="2"/><text x="32" y="39" font-family="Segoe UI,Arial" font-size="15" font-weight="700" fill="#fff" text-anchor="middle">${abbr}</text></svg>`;
-  return `data:image/svg+xml,${encodeURIComponent(svg)}`;
-}
-export function teamLogo(abbr, size = 40) {
-  const t = S.team(abbr);
-  const wrap = h('span', { class: 'logo', style: { '--s': `${size}px`, '--tc': teamColor(t) }, 'data-abbr': abbr });
-  const img = h('img', { src: shield(abbr, teamColor(t)), alt: '', width: size, height: size, loading: 'lazy', decoding: 'async' });
-  img.addEventListener('error', () => {
-    img.remove();
-    wrap.classList.add('logo-fallback');
-    wrap.append(String(abbr).slice(0, 3));
-  });
-  wrap.append(img);
-  return wrap;
-}
-
-export function teamName(abbr) {
-  const t = S.team(abbr);
-  return t ? t.name : abbr;
-}
-
-// ---- status ------------------------------------------------------------------------------------
-// Neutral labels, so no sport's words leak into a new dash: 1st/2nd/3rd part, then ET (extra time). NBADash shows
-// Q1-Q4/OT, NHLDash P1-P3/OT, FADash HT/45+2'/FT/AET; change this (and statusInfo's FINAL text) for your sport.
-const ORD = ['', '1st', '2nd', '3rd'];
-export function periodLabel(p) {
-  p = Number(p) || 0;
-  if (p <= 3) return ORD[p] || '';
-  return p === 4 ? 'ET' : `ET${p - 3}`;
-}
-
-export function statusInfo(ev) {
-  const today = S.todayKey();
-  if (ev.state === 'in') return { kind: 'live', text: `${periodLabel(ev.period)}${ev.clock ? ' ' + ev.clock : ''}`, label: 'LIVE' };
-  if (ev.state === 'post') {
-    const p = Number(ev.period) || 3;
-    return { kind: 'final', text: p > 3 ? 'FINAL / ET' : 'FINAL', label: '' };
-  }
-  const dayKey = etKey(new Date(ev.date));
-  const when = dayKey === today ? fmtTime(ev.date) : `${fmtDayShort(ev.date)} ${fmtTime(ev.date)}`;
-  const detail = String(ev.detail || '');
-  if (/postponed|canceled|cancelled|delayed/i.test(detail)) return { kind: 'pre', text: detail.toUpperCase(), label: '' };
-  return { kind: 'pre', text: when, label: '' };
-}
-
-export function statusPill(ev) {
-  const s = statusInfo(ev);
-  return h('span', { class: `pill pill-${s.kind}` },
-    s.kind === 'live' ? h('i', { class: 'dot', 'aria-hidden': 'true' }) : null,
-    s.kind === 'live' ? h('b', null, 'LIVE') : null,
-    h('span', null, s.text));
-}
-
-// ---- star ------------------------------------------------------------------------------------------
-export function starButton(abbr, cls = '') {
-  const on = S.isFav(abbr);
-  return h('button', {
-    class: `star ${on ? 'on' : ''} ${cls}`, type: 'button',
-    title: on ? 'Remove from favorites' : 'Add to favorites', 'aria-pressed': on ? 'true' : 'false',
-    onclick: (e) => { e.preventDefault(); e.stopPropagation(); S.toggleFavorite(abbr); },
-  }, on ? '★' : '☆');
-}
-
-// ---- ordering -----------------------------------------------------------------------------------------
-export function sortEvents(events) {
-  const fav = S.favSet();
-  const rank = (e) => (e.sides.some((s) => fav.has(s.abbr)) ? 0 : 1);
-  const st = (e) => (e.state === 'in' ? 0 : e.state === 'pre' ? 1 : 2);
-  return [...events].sort((a, b) => rank(a) - rank(b) || st(a) - st(b) || Date.parse(a.date) - Date.parse(b.date));
-}
-
-// ---- game card ------------------------------------------------------------------------------------------
-function sideRow(ev, sd, opts) {
-  const t = S.team(sd.abbr);
-  const flash = S.state.flash.get(`${ev.id}:${sd.side}`);
-  const justScored = flash && Date.now() - flash < 4000;
-  const scoreNum = num(sd.score);
-  const other = ev.sides.find((x) => x !== sd);
-  const oScore = other ? num(other.score) : NaN;
-  // Only a decided game dims its loser: a draw (level scores) dims neither side.
-  const winner = ev.state === 'post' && Number.isFinite(scoreNum) && Number.isFinite(oScore) && scoreNum > oScore;
-  const loser = ev.state === 'post' && Number.isFinite(scoreNum) && Number.isFinite(oScore) && scoreNum < oScore;
-  const focus = opts.focus === sd.abbr;
-  const record = sd.record || S.recordOf(sd.abbr);
-  return h('div', { class: `side ${winner ? 'win' : ''} ${loser ? 'lose' : ''} ${focus ? 'focus' : ''}`, style: { '--tc': teamColor(t) } },
-    h('a', { class: 'side-team', href: `#/team/${sd.abbr}`, onclick: (e) => e.stopPropagation(), title: sd.name || teamName(sd.abbr) },
-      teamLogo(sd.abbr, opts.wide ? 88 : 68),
-      h('span', { class: 'side-names' },
-        h('b', null, opts.wide ? (sd.name || teamName(sd.abbr)) : sd.abbr),
-        h('small', null, [opts.wide ? sd.abbr : '', record].filter(Boolean).join(' · ')))),
-    ev.state === 'pre' ? h('span', { class: 'score muted' }, '–')
-      : h('span', { class: `score ${justScored ? 'bump' : ''}` }, sd.score ?? '–'));
-}
-
-export function gameCard(ev, opts = {}) {
-  const away = S.side(ev, 'away') || ev.sides[0];
-  const home = S.side(ev, 'home') || ev.sides[1];
-  const fav = S.favSet();
-  const isFavGame = [away, home].some((s) => s && fav.has(s.abbr));
-  // NBADash opens the game page (#/game/<id>); the Sample has no game page, so the card opens the home team.
-  const go = () => { location.hash = `#/team/${home?.abbr || ''}`; };
-  return h('article', {
-    class: `card game ${ev.state} ${opts.wide ? 'wide' : ''} ${isFavGame ? 'fav' : ''}`,
-    tabindex: '0', role: 'link', 'aria-label': `${teamName(away?.abbr)} at ${teamName(home?.abbr)}`,
-    onclick: go, onkeydown: (e) => { if (e.key === 'Enter') go(); },
-  },
-    h('header', { class: 'game-head' },
-      statusPill(ev),
-      h('span', { class: 'game-head-right' }, isFavGame ? h('span', { class: 'fav-tag', title: 'Favorite team' }, '★') : null)),
-    h('div', { class: 'sides' }, away ? sideRow(ev, away, opts) : null, home ? sideRow(ev, home, opts) : null),
-    h('footer', { class: 'game-foot' }, h('span', { class: 'venue' }, ev.venue || '')));
-}
-
-// ---- week bar and banner ------------------------------------------------------------------------------------------
-// "Week 1 | Week 2 | ..." under the team banner; only weeks that have saved games are linked.
-export function renderWeekBar(el, activeWeek) {
-  const weeks = S.weeksWithData();
-  el.hidden = weeks.length === 0;
-  el.replaceChildren(h('span', { class: 'weekbar-label' }, 'Season'),
-    ...weeks.map((n) => h('a', { class: `weeklink ${n === activeWeek ? 'active' : ''}`, href: `#/week/${n}`, title: S.weekRangeLabel(n) }, `Week ${n}`)));
-}
-
-// League bar: one pill per competition, above the banner. Hidden when the dash has only one league.
-export function renderLeagueBar(el) {
-  el.hidden = S.state.leagues.length < 2;
-  el.replaceChildren(...S.state.leagues.map((l) => h('button', {
-    class: `league-pill ${l.id === S.state.league ? 'active' : ''}`, type: 'button', 'aria-pressed': l.id === S.state.league ? 'true' : 'false',
-    onclick: () => S.setLeague(l.id),
-  }, l.name)));
-}
-
-export function renderBanner(el, activeAbbr) {
-  const { favorites, others } = S.orderedTeams();
-  el.replaceChildren();
-  const strip = h('div', { class: 'banner-strip', role: 'list' });
-  const tile = (t, isFav) => h('a', {
-    class: `tile ${isFav ? 'fav' : ''} ${t.abbr === activeAbbr ? 'active' : ''}`, href: `#/team/${t.abbr}`, role: 'listitem',
-    title: t.name, style: { '--tc': teamColor(t) },
-  }, starButton(t.abbr, 'tile-star'), teamLogo(t.abbr, 92), h('span', { class: 'tile-code' }, t.abbr),
-    // a favourite from another league carries its league's short name
-    t.league && t.league !== S.state.league ? h('span', { class: 'tile-league', title: S.league(t.league)?.name }, S.league(t.league)?.short || t.league) : null);
-  favorites.forEach((t) => strip.append(tile(t, true)));
-  if (favorites.length) strip.append(h('span', { class: 'banner-divider', 'aria-hidden': 'true' }));
-  others.forEach((t) => strip.append(tile(t, false)));
-
-  const scroll = (dir) => strip.scrollBy({ left: dir * Math.max(300, strip.clientWidth * 0.8), behavior: 'smooth' });
-  const left = h('button', { class: 'banner-btn left', type: 'button', 'aria-label': 'Scroll teams left', onclick: () => scroll(-1) }, '‹');
-  const right = h('button', { class: 'banner-btn right', type: 'button', 'aria-label': 'Scroll teams right', onclick: () => scroll(1) }, '›');
-  strip.addEventListener('wheel', (e) => {
-    if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) { strip.scrollLeft += e.deltaY; e.preventDefault(); }
-  }, { passive: false });
-  const update = () => {
-    left.classList.toggle('hide', strip.scrollLeft < 8);
-    right.classList.toggle('hide', strip.scrollLeft + strip.clientWidth >= strip.scrollWidth - 8);
-  };
-  strip.addEventListener('scroll', update, { passive: true });
-  el.append(left, strip, right);
-  requestAnimationFrame(() => {
-    const active = strip.querySelector('.tile.active');
-    if (active) active.scrollIntoView({ inline: 'center', block: 'nearest' });
-    update();
-  });
-}
+import { calc } from './formulas.js';
 
 // ---- small pieces ------------------------------------------------------------------------------------------------
 export const emptyState = (title, body, action) =>
   h('div', { class: 'empty' }, h('h3', null, title), body ? h('p', null, body) : null, action || null);
-
-export function skeletonCards(n = 3) {
-  return h('div', { class: 'grid' }, Array.from({ length: n }, () => h('div', { class: 'card skeleton' })));
-}
 
 export function sectionHead(title, sub, right) {
   return h('div', { class: 'section-head' },
@@ -192,9 +15,191 @@ export function sectionHead(title, sub, right) {
     right || null);
 }
 
-// A failed request, as a note with the Refresh hint (the page never retries on its own).
+// A failed check, as a note with the Refresh hint (the page never retries on its own).
 export function failNote(err) {
-  return emptyState('Could not load', `${err} Press Refresh (F5) to try again.`);
+  return h('div', { class: 'card pad warn' }, h('b', null, 'This check failed. '), String(err), h('br'), h('small', null, 'Press Refresh (F5) to run it again.'));
 }
 
-export { asArray };
+const SEV_LABEL = { critical: 'Critical', warning: 'Warning', info: 'Info' };
+// calc() sets class 'calc'; put our classes after it so both apply
+const withCalc = (key, cls) => ({ ...calc(key), class: `${cls} calc` });
+export const sevChip = (sev, text) => h('span', withCalc(sev, `chip sev sev-${sev}`), text ?? SEV_LABEL[sev] ?? sev);
+
+// Counts as chips: 2 critical, 1 warning, 3 info (zeros left out). Empty when there is nothing.
+export { withCalc };
+export function sevCounts(n, { showZero = false } = {}) {
+  const parts = ['critical', 'warning', 'info'].filter((s) => showZero || n[s]).map((s) => sevChip(s, `${n[s]} ${s === 'warning' && n[s] !== 1 ? 'warnings' : s}`));
+  return parts.length ? h('span', { class: 'sev-counts' }, parts) : null;
+}
+export const worstSev = (n) => (n.critical ? 'critical' : n.warning ? 'warning' : n.info ? 'info' : '');
+
+export function issueList(issues, { link = false } = {}) {
+  if (!issues.length) return null;
+  return h('ul', { class: 'issues' }, issues.map((i) => {
+    const pg = S.pageOfCheck(i.check);
+    return h('li', { class: `issue sev-${i.sev}` },
+      sevChip(i.sev),
+      h('span', { class: 'issue-text' },
+        h('span', i.c ? { ...calc(i.c) } : null, i.text),
+        i.hint ? h('small', null, i.hint) : null),
+      link && pg ? h('a', { class: 'issue-go', href: `#/p/${pg.id}` }, `${pg.short || pg.title} ›`) : null);
+  }));
+}
+
+export function unavailableList(list) {
+  if (!list.length) return null;
+  return h('div', { class: 'unavail' },
+    list.map((u) => {
+      const admin = u.why === 'Needs admin';
+      return h('span', { class: 'unavail-item' },
+        h('span', admin ? withCalc('needsadmin', 'chip chip-admin') : { class: 'chip' }, admin ? 'Needs admin' : 'Not available'),
+        ' ', u.what, admin ? null : h('small', null, ` \u2014 ${String(u.why || '').replace(/^Not available:?\s*/, '') || 'not reported'}`));
+    }));
+}
+
+// ---- result sections -------------------------------------------------------------------------------------------
+function kvSection(s) {
+  return h('section', { class: 'card pad rsec' },
+    s.title ? h('h3', { class: 'sub' }, s.title) : null,
+    h('dl', { class: 'kv' }, s.rows.map((r) => [
+      h('dt', null, r.c ? h('span', calc(r.c), r.l) : r.l),
+      h('dd', { class: r.p ? 'pii' : null, title: r.p ? 'Identifying: hidden in exports unless you include identifiers' : null }, r.v === '' || r.v == null ? h('span', { class: 'muted' }, '—') : r.v)])));
+}
+
+// Sortable table, with a filter box for long lists (NBADash's .tbl). Sort and filter stay while the page is open.
+const tableState = new Map();      // `${check}:${title}` -> { key, dir, q }
+function tableSection(s, check) {
+  const id = `${check}:${s.title}`;
+  const st = tableState.get(id) || { key: '', dir: 1, q: '' };
+  tableState.set(id, st);
+  const box = h('section', { class: 'card pad rsec' });
+  const body = h('div', { class: 'scroll-x tbl-wrap' });
+  const count = h('small', { class: 'tbl-count' });
+  const draw = () => {
+    const q = st.q.trim().toLowerCase();
+    let rows = s.rows;
+    if (q) rows = rows.filter((r) => s.cols.some((c) => String(r[c.k] ?? '').toLowerCase().includes(q)));
+    if (st.key) {
+      const col = s.cols.find((c) => c.k === st.key);
+      rows = [...rows].sort((a, b) => {
+        const x = a[st.key], y = b[st.key];
+        if (col?.n) return ((Number(x) || 0) - (Number(y) || 0)) * st.dir;
+        return String(x ?? '').localeCompare(String(y ?? ''), undefined, { numeric: true }) * st.dir;
+      });
+    }
+    count.textContent = q ? `${rows.length} of ${s.rows.length}` : `${s.rows.length}`;
+    body.replaceChildren(h('table', { class: 'tbl rtbl' },
+      h('thead', null, h('tr', null, s.cols.map((c) => h('th', {
+        class: `${c.n ? 'num' : 'txt'} ${st.key === c.k ? 'sorted' : ''}`, scope: 'col', 'aria-sort': st.key === c.k ? (st.dir > 0 ? 'ascending' : 'descending') : null,
+      }, h('button', { type: 'button', class: 'th-btn', title: 'Sort', onclick: () => { st.dir = st.key === c.k ? -st.dir : 1; st.key = c.k; draw(); } },
+        c.c ? h('span', calc(c.c), c.t) : c.t, st.key === c.k ? (st.dir > 0 ? ' ▴' : ' ▾') : null))))),
+      h('tbody', null, rows.length ? rows.map((r) => h('tr', null, s.cols.map((c) => h('td', { class: `${c.n ? 'num' : 'txt'} ${c.p ? 'pii' : ''}` }, r[c.k] == null || r[c.k] === '' ? '—' : String(r[c.k]))))) :
+        h('tr', null, h('td', { colspan: s.cols.length, class: 'txt muted' }, q ? 'Nothing matches.' : 'Nothing to show.')))));
+  };
+  const filter = s.filter ? h('input', { type: 'search', class: 'tbl-filter', placeholder: 'Filter...', value: st.q, 'aria-label': `Filter ${s.title}`, oninput: (e) => { st.q = e.target.value; draw(); } }) : null;
+  box.append(h('div', { class: 'rsec-head' }, h('h3', { class: 'sub' }, s.title, ' ', count), filter), body);
+  if (s.note) box.append(h('p', { class: 'rsec-note' }, h('small', null, s.note)));
+  draw();
+  return box;
+}
+
+export function renderSections(r) {
+  return (r.sections || []).filter((s) => s.kind === 'table' || (s.rows || []).length).map((s) => (s.kind === 'table' ? tableSection(s, r.id) : kvSection(s)));
+}
+
+// ---- live ------------------------------------------------------------------------------------------------------
+export const fmtRate = (bps) => `${fmtBytes(bps || 0)}/s`;
+
+export function sparkline(values, { max = 100, w = 120, hgt = 30, cls = '' } = {}) {
+  const v = values.filter((x) => Number.isFinite(x));
+  const svgNS = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(svgNS, 'svg');
+  svg.setAttribute('viewBox', `0 0 ${w} ${hgt}`); svg.setAttribute('width', w); svg.setAttribute('height', hgt);
+  svg.setAttribute('class', `spark ${cls}`); svg.setAttribute('aria-hidden', 'true');
+  if (v.length < 2) return svg;
+  const top = Math.max(max, ...v) || 1;
+  const step = w / (v.length - 1);
+  const pts = v.map((x, i) => `${(i * step).toFixed(1)},${(hgt - 1 - (x / top) * (hgt - 2)).toFixed(1)}`);
+  const area = document.createElementNS(svgNS, 'path');
+  area.setAttribute('d', `M0,${hgt} L${pts.join(' L')} L${w},${hgt} Z`); area.setAttribute('class', 'spark-area');
+  const line = document.createElementNS(svgNS, 'polyline');
+  line.setAttribute('points', pts.join(' ')); line.setAttribute('class', 'spark-line');
+  svg.append(area, line);
+  return svg;
+}
+
+export function meter(pct, sev = '') {
+  const p = Math.max(0, Math.min(100, Number(pct) || 0));
+  return h('span', { class: `meter ${sev}` }, h('i', { style: { width: `${p}%` } }));
+}
+
+// The live readings a page shows: [{ label, value, calc, spark: [..], max }]
+export function liveItems(pageId) {
+  const n = S.state.liveNow; const hist = S.state.liveHist;
+  if (!n) return [];
+  const col = (k) => hist.map((x) => x[k]);
+  const base = S.result('cpu')?.extra?.baseMHz;
+  switch (pageId) {
+    case 'cpu': return [
+      { label: 'CPU', value: `${n.cpu ?? 0}%`, calc: 'cpu', spark: col('cpu'), pct: n.cpu },
+      n.perfPct != null && base ? { label: 'Effective clock', value: `${((base * n.perfPct) / 100000).toFixed(2)} GHz`, calc: 'perf', spark: col('perfPct'), max: 150 } : null,
+    ].filter(Boolean);
+    case 'memory': return n.memTotal ? [{ label: 'Memory in use', value: `${fmtBytes(n.memUsed)} of ${fmtBytes(n.memTotal)} (${Math.round((100 * n.memUsed) / n.memTotal)}%)`, calc: 'memuse', spark: hist.map((x) => (x.memTotal ? (100 * x.memUsed) / x.memTotal : null)), pct: (100 * n.memUsed) / n.memTotal }] : [];
+    case 'storage': return [
+      { label: 'Disk read', value: fmtRate(n.diskR), spark: col('diskR'), max: 1 },
+      { label: 'Disk write', value: fmtRate(n.diskW), spark: col('diskW'), max: 1 },
+      { label: 'Disk busy', value: `${n.diskBusy ?? 0}%`, calc: 'diskbusy', spark: col('diskBusy'), pct: n.diskBusy },
+    ];
+    case 'network': return [
+      { label: 'Download', value: fmtRate(n.netRx), calc: 'netrate', spark: col('netRx'), max: 1 },
+      { label: 'Upload', value: fmtRate(n.netTx), calc: 'netrate', spark: col('netTx'), max: 1 },
+    ];
+    case 'gpu': return n.gpu != null || hist.some((x) => x.gpu != null) ? [{ label: 'GPU 3D', value: `${n.gpu ?? hist.filter((x) => x.gpu != null).pop()?.gpu ?? 0}%`, calc: 'gpu3d', spark: col('gpu'), pct: n.gpu }] : [];
+    default: return [];
+  }
+}
+
+export function livePanel(pageId) {
+  const items = liveItems(pageId);
+  const box = h('div', { class: 'live-panel' });
+  if (S.state.halted) { box.append(h('small', { class: 'muted' }, 'Live counters are paused.')); return box; }
+  if (!S.state.settings.liveOn) { box.append(h('small', { class: 'muted' }, 'Live counters are off (Settings > Live counters).')); return box; }
+  if (!items.length) { box.append(h('small', { class: 'muted' }, 'Waiting for the first reading...')); return box; }
+  items.forEach((it) => box.append(h('div', { class: 'live-item' },
+    h('span', { class: 'live-label' }, it.calc ? h('span', calc(it.calc), it.label) : it.label),
+    h('b', { class: 'live-value' }, it.value),
+    sparkline(it.spark, { max: it.max ?? 100, w: 160, hgt: 34 }))));
+  if (pageId === 'cpu' && S.state.liveNow?.cores?.length) {
+    box.append(h('div', { class: 'cores', title: 'Use per logical processor' }, S.state.liveNow.cores.map((c, i) => h('span', { class: 'core', title: `CPU ${i}: ${c}%` }, h('i', { style: { height: `${Math.max(2, c)}%` } })))));
+  }
+  return box;
+}
+
+// Compact live line for an overview card.
+export function liveLine(pageId) {
+  const items = liveItems(pageId);
+  if (!items.length || S.state.halted || !S.state.settings.liveOn) return null;
+  const it = items[0];
+  return h('div', { class: 'card-live' }, h('span', { class: 'live-dot', 'aria-hidden': 'true' }), h('span', null, `${it.label} `, h('b', null, it.value)), sparkline(it.spark, { max: it.max ?? 100, w: 90, hgt: 22 }));
+}
+
+// ---- overview card ------------------------------------------------------------------------------------------------
+export function pageCard(p) {
+  const res = p.checks.map((id) => S.result(id)).filter(Boolean);
+  const n = S.issueCounts(p.checks);
+  const worst = worstSev(n);
+  const facts = res.flatMap((r) => r.facts || []).slice(0, 4);
+  const at = S.checkedAt(p.checks);
+  const loadingNow = p.checks.some((id) => S.keyLoading(`check:${id}`)) && S.state.sync.running;
+  const failed = p.checks.map((id) => S.keyError(`check:${id}`)).find(Boolean);
+  const go = () => { location.hash = `#/p/${p.id}`; };
+  return h('article', {
+    class: `card pcard ${worst ? 'has-' + worst : ''}`, 'data-page': p.id, tabindex: '0', role: 'link', 'aria-label': p.title,
+    onclick: go, onkeydown: (e) => { if (e.key === 'Enter') go(); },
+  },
+    h('header', { class: 'pcard-head' }, h('h3', null, p.title), sevCounts(n)),
+    facts.length ? h('dl', { class: 'kv pcard-facts' }, facts.map((f) => [h('dt', null, f.c ? h('span', calc(f.c), f.l) : f.l), h('dd', { class: f.p ? 'pii' : null }, f.v === '' ? '—' : f.v)]))
+      : h('p', { class: 'muted pcard-empty' }, failed ? 'The check failed.' : loadingNow ? 'Checking...' : 'Not checked yet.'),
+    p.live ? liveLine(p.id) : null,
+    h('footer', { class: 'pcard-foot' }, h('small', null, loadingNow ? 'Checking now...' : at ? `Checked ${ago(at)}` : ''), h('span', { class: 'go' }, 'Details ›')));
+}

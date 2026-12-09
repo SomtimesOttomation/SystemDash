@@ -197,7 +197,7 @@ try {
     if (-not (Test-Path $vf)) { throw 'The update package has no VERSION file.' }
     $pkgVer = ConvertTo-Ver ([IO.File]::ReadAllText($vf))
     if (-not $pkgVer -or $pkgVer -ne $latest.version) { throw "The package version does not match the release ($($latest.tag))." }
-    foreach ($must in 'Start-SystemDash.ps1', 'Start-SystemDash.bat', 'ui/index.html', 'modules/SystemDash.Host.psm1') {
+    foreach ($must in 'Start-SystemDash.ps1', 'Start-SystemDash.bat', 'ui/index.html', 'modules/SystemDash.Host.psm1', 'modules/SysDash.Checks.ps1') {
         if (-not (Test-Path (Join-Path $stageDir $must))) { throw "The update package is missing $must." }
     }
     foreach ($f in Get-ChildItem $stageDir -Recurse -File -Include *.ps1, *.psm1) {

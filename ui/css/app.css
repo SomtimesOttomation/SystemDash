@@ -524,3 +524,105 @@ a.plink:hover { color: var(--accent2); }
 .ewr-seed > .ewr-team:last-child { justify-self: end; flex-direction: row-reverse; }
 .ewr-team.better { background: var(--surface2); box-shadow: inset 3px 0 0 var(--accent); }
 .ewr-seed > .ewr-team:last-child.better { box-shadow: inset -3px 0 0 var(--accent); }
+
+/* ======================================================================================================
+   SystemDash. NBADash's tokens, cards, tables and navigation bar above stay as they are; these are the pieces a
+   diagnostics dash adds: severity chips, issue lists, overview cards, result sections, live meters, Glass.
+   ====================================================================================================== */
+:root { --crit: #d92d20; --warnc: #d97706; --infoc: var(--muted); }
+.head-actions { display: flex; gap: 8px; align-items: center; }
+.chip.sev { text-transform: capitalize; }
+.chip.sev-critical { background: color-mix(in srgb, var(--crit) 16%, var(--surface)); color: var(--crit); }
+.chip.sev-warning { background: color-mix(in srgb, var(--warnc) 18%, var(--surface)); color: var(--warnc); }
+.chip.sev-info { background: var(--surface2); color: var(--muted); }
+.chip-admin { background: color-mix(in srgb, var(--accent2) 14%, var(--surface)); color: var(--accent2); }
+.sev-counts { display: inline-flex; gap: 6px; flex-wrap: wrap; }
+
+/* health summary */
+.health { display: flex; flex-direction: column; gap: 10px; border-left: 4px solid var(--good); }
+.health.has-warning { border-left-color: var(--warnc); }
+.health.has-critical { border-left-color: var(--crit); }
+.health-top { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+.health-score { display: flex; align-items: baseline; gap: 10px; }
+.health-num { font-size: 34px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; }
+.health.has-critical .health-num { color: var(--crit); }
+.health.has-warning .health-num { color: var(--warnc); }
+.health.all-good .health-num { color: var(--good); }
+.health-meta { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+.health-ok { margin: 0; color: var(--good); font-weight: 600; }
+.health-info summary { cursor: pointer; color: var(--muted); font-size: 13px; }
+.issues { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.issue { display: flex; align-items: flex-start; gap: 10px; padding: 8px 10px; border-radius: 10px; background: var(--surface2); }
+.issue .chip { flex: 0 0 auto; margin-top: 1px; }
+.issue-text { flex: 1; display: flex; flex-direction: column; gap: 2px; }
+.issue-text small { font-size: 12px; }
+.issue-go { flex: 0 0 auto; font-size: 12px; font-weight: 600; color: var(--accent2); white-space: nowrap; }
+.issue-go:hover { text-decoration: underline; }
+
+/* overview cards */
+.pgrid { grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); }
+.pcard { display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; cursor: pointer; transition: transform .15s, box-shadow .15s; border-top: 3px solid transparent; }
+.pcard:hover, .pcard:focus-visible { transform: translateY(-2px); outline: none; box-shadow: 0 2px 4px rgba(16,24,40,.08), 0 10px 24px rgba(16,24,40,.10); }
+.pcard.has-critical { border-top-color: var(--crit); }
+.pcard.has-warning { border-top-color: var(--warnc); }
+.pcard-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.pcard-head h3 { font-size: 15px; font-weight: 650; }
+.pcard-facts { font-size: 13px; gap: 3px 12px; }
+.pcard-facts dd { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.pcard-empty { margin: 0; font-size: 13px; }
+.pcard-foot { margin-top: auto; display: flex; justify-content: space-between; align-items: center; }
+.pcard-foot .go { font-size: 12px; font-weight: 600; color: var(--accent2); }
+.card-live { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); }
+.card-live b { color: var(--text); font-variant-numeric: tabular-nums; }
+.card-live .spark { margin-left: auto; }
+.live-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--good); flex: 0 0 auto; }
+
+/* detail pages */
+.view > section.card, .view > .unavail, .view > .empty { margin-bottom: 14px; }
+.check-title { font-size: 16px; font-weight: 650; margin: 26px 0 10px; }
+.rsec h3.sub { font-size: 14px; font-weight: 650; margin: 0 0 10px; display: flex; align-items: baseline; gap: 8px; }
+.rsec-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
+.rsec-head h3.sub { margin: 0; }
+.tbl-count { font-weight: 400; }
+.tbl-filter { width: min(260px, 40vw); padding: 6px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface2); color: var(--text); font: inherit; }
+.tbl-wrap { max-height: 560px; overflow: auto; }
+.rtbl th.txt, .rtbl td.txt { text-align: left; }
+.rtbl td.txt { white-space: normal; min-width: 80px; max-width: 520px; overflow-wrap: anywhere; }
+.rtbl th .th-btn { background: none; border: 0; padding: 0; font: inherit; color: inherit; text-transform: inherit; letter-spacing: inherit; cursor: pointer; }
+.rtbl th.sorted { color: var(--text); }
+.rsec-note { margin: 8px 0 0; }
+.kv dd.pii, td.pii { font-variant-numeric: tabular-nums; }
+.unavail { display: flex; flex-wrap: wrap; gap: 8px 16px; font-size: 13px; padding: 2px 2px 4px; }
+.unavail-item { display: inline-flex; align-items: center; gap: 4px; }
+
+/* live counters */
+.live-panel { display: flex; flex-wrap: wrap; gap: 14px 28px; align-items: flex-end; }
+.live-item { display: grid; grid-template-columns: auto; gap: 2px; min-width: 160px; }
+.live-label { font-size: 12px; color: var(--muted); }
+.live-value { font-size: 18px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.spark { display: block; overflow: visible; }
+.spark-line { fill: none; stroke: var(--accent2); stroke-width: 1.6; stroke-linejoin: round; }
+.spark-area { fill: color-mix(in srgb, var(--accent2) 14%, transparent); stroke: none; }
+.cores { display: flex; gap: 3px; align-items: flex-end; height: 44px; flex: 1 1 100%; }
+.core { position: relative; flex: 1 1 0; max-width: 18px; height: 100%; background: var(--surface2); border-radius: 3px; overflow: hidden; }
+.core i { position: absolute; left: 0; right: 0; bottom: 0; background: var(--accent2); border-radius: 3px; }
+.meter { display: inline-block; width: 80px; height: 6px; border-radius: 3px; background: var(--surface2); overflow: hidden; vertical-align: middle; }
+.meter i { display: block; height: 100%; background: var(--accent2); }
+
+/* live status: "Problem" uses the spec's err colour; there is no blinking live state in a tool dash */
+.live-status.err { color: var(--warn); }
+
+/* ---- Glass (DashLauncher 0.14+, launcher only; SAMPLE-DASH-GAPS item 22). The page background goes clear and the
+   surfaces turn translucent with --frost (0 = most see-through, 1 = almost solid). Text areas (tables, the
+   navigation bar, the top bar, dialogs) stay at least about 55% opaque. --bg is only ever a page background here. */
+:root[data-glass] { --glass-a: calc(35% + var(--frost, .6) * 60%); --glass-strong: calc(60% + var(--frost, .6) * 38%); }
+:root[data-glass] body, :root[data-glass] #app { background: transparent; }
+:root[data-glass] #app { background: color-mix(in srgb, var(--surface) calc(var(--frost, .6) * 18%), transparent); }
+:root[data-glass] .navpill-row { background: transparent; }
+:root[data-glass] #topbar, :root[data-glass] .navpill, :root[data-glass] .modal, :root[data-glass] .syncbar, :root[data-glass] .haltbar { background: color-mix(in srgb, var(--surface) var(--glass-strong), transparent); }
+:root[data-glass] .card { background: color-mix(in srgb, var(--surface) var(--glass-a), transparent); backdrop-filter: blur(6px); }
+:root[data-glass] .rsec, :root[data-glass] .health { background: color-mix(in srgb, var(--surface) var(--glass-strong), transparent); }
+:root[data-glass] .tbl th { background: color-mix(in srgb, var(--surface) var(--glass-strong), transparent); }
+:root[data-glass] .issue, :root[data-glass] .tbl-filter { background: color-mix(in srgb, var(--surface2) var(--glass-strong), transparent); }
+:root[data-glass] .toast { color: var(--surface); }
+:root[data-glass] .empty { background: color-mix(in srgb, var(--surface) var(--glass-a), transparent); }
