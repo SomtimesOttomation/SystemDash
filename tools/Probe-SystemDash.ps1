@@ -118,21 +118,22 @@ $hw = Get-Process -Name 'HWiNFO64', 'HWiNFO32', 'HWiNFO' -ErrorAction SilentlyCo
 Say ('HWiNFO running: {0}' -f $(if ($hw) { 'yes ({0} {1})' -f $hw.ProcessName, $hw.MainModule.FileVersion } else { 'no' }))
 try {
     $mmf = [IO.MemoryMappedFiles.MemoryMappedFile]::OpenExisting('Global\HWiNFO_SENS_SM2', [IO.MemoryMappedFiles.MemoryMappedFileRights]::Read)
-    $va = $mmf.CreateViewAccessor(0, 0, [IO.MemoryMappedFiles.MemoryMappedFileAccess]::Read)
-    $sig = $va.ReadUInt32(0); $ver = $va.ReadUInt32(4); $rev = $va.ReadUInt32(8)
-    $sOff = $va.ReadUInt32(20); $sSize = $va.ReadUInt32(24); $sNum = $va.ReadUInt32(28)
-    $rOff = $va.ReadUInt32(32); $rSize = $va.ReadUInt32(36); $rNum = $va.ReadUInt32(40)
+    # copy the whole block once (a view stream), then read from the copy
+    $vs = $mmf.CreateViewStream(0, 0, [IO.MemoryMappedFiles.MemoryMappedFileAccess]::Read)
+    $hd = New-Object byte[] 44; [void]$vs.Read($hd, 0, 44)
+    $sig = [BitConverter]::ToUInt32($hd, 0); $ver = [BitConverter]::ToUInt32($hd, 4); $rev = [BitConverter]::ToUInt32($hd, 8)
+    $sOff = [BitConverter]::ToUInt32($hd, 20); $sSize = [BitConverter]::ToUInt32($hd, 24); $sNum = [BitConverter]::ToUInt32($hd, 28)
+    $rOff = [BitConverter]::ToUInt32($hd, 32); $rSize = [BitConverter]::ToUInt32($hd, 36); $rNum = [BitConverter]::ToUInt32($hd, 40)
     Say ('Shared memory: open. Signature 0x{0:X8}, version {1}.{2}, {3} sensors ({4} bytes each), {5} readings ({6} bytes each)' -f $sig, $ver, $rev, $sNum, $sSize, $rNum, $rSize)
+    $total = [int]($rOff + $rNum * $rSize); $all = New-Object byte[] $total
+    [void]$vs.Seek(0, 'Begin'); $got = 0; while ($got -lt $total) { $n = $vs.Read($all, $got, $total - $got); if ($n -le 0) { break }; $got += $n }
     $kinds = @{ 0 = 'none'; 1 = 'temp'; 2 = 'volt'; 3 = 'fan'; 4 = 'current'; 5 = 'power'; 6 = 'clock'; 7 = 'usage'; 8 = 'other' }
+    $str = { param($o, $l) $t = [Text.Encoding]::Default.GetString($all, $o, $l); $z = $t.IndexOf([char]0); if ($z -ge 0) { $t.Substring(0, $z) } else { $t } }
     for ($i = 0; $i -lt [Math]::Min(12, $rNum); $i++) {
         $b = $rOff + $i * $rSize
-        $bytes = New-Object byte[] 128; [void]$va.ReadArray($b + 12, $bytes, 0, 128)
-        $label = [Text.Encoding]::Default.GetString($bytes).Split([char]0)[0]
-        $ub = New-Object byte[] 16; [void]$va.ReadArray($b + 268, $ub, 0, 16)
-        $unit = [Text.Encoding]::Default.GetString($ub).Split([char]0)[0]
-        Say ('  [{0}] {1} = {2:N2} {3}' -f $kinds[[int]$va.ReadUInt32($b)], $label, $va.ReadDouble($b + 284), $unit)
+        Say ('  [{0}] {1} = {2:N2} {3}' -f $kinds[[int][BitConverter]::ToUInt32($all, $b)], (& $str ($b + 12) 128), [BitConverter]::ToDouble($all, $b + 284), (& $str ($b + 268) 16))
     }
-    $va.Dispose(); $mmf.Dispose()
+    $vs.Dispose(); $mmf.Dispose()
 } catch { Say ('Shared memory: not open ({0}). In HWiNFO: Settings > Shared Memory Support (free version: on for 12 hours at a time).' -f $_.Exception.GetType().Name) }
 $vsb = 'HKCU:\Software\HWiNFO64\VSB'
 if (Test-Path $vsb) {
