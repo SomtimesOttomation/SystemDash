@@ -10,6 +10,11 @@ _Nothing yet._
 
 ## Released
 
+### v0.4.0
+
+**Feature**
+- Software updates: hover an app's source to see the winget command that updates it; click to copy it, then paste it in Command Prompt or PowerShell. SystemDash never runs it.
+
 ### v0.3.0
 
 **Feature**
