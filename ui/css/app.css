@@ -626,3 +626,19 @@ a.plink:hover { color: var(--accent2); }
 :root[data-glass] .issue, :root[data-glass] .tbl-filter { background: color-mix(in srgb, var(--surface2) var(--glass-strong), transparent); }
 :root[data-glass] .toast { color: var(--surface); }
 :root[data-glass] .empty { background: color-mix(in srgb, var(--surface) var(--glass-a), transparent); }
+
+/* health seat map (a parliament-style hemicycle: one seat per thing tested) */
+.health { flex-direction: row; align-items: flex-start; gap: 22px; flex-wrap: wrap; }
+.health-seats { flex: 0 0 auto; }
+.health-main { flex: 1 1 420px; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+.seatmap { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.seatmap svg { display: block; overflow: visible; }
+.seat { cursor: pointer; stroke: var(--surface); stroke-width: 1; transition: transform .12s; transform-box: fill-box; transform-origin: center; }
+.seat:hover { transform: scale(1.25); }
+.seat-green, .seat-key.green { fill: #22a35a; background: #22a35a; }
+.seat-yellow, .seat-key.yellow { fill: #e8a317; background: #e8a317; }
+.seat-red, .seat-key.red { fill: #dc3a2f; background: #dc3a2f; }
+.seat-mid { font-size: 26px; font-weight: 700; fill: var(--text); font-variant-numeric: tabular-nums; }
+.seat-legend { display: flex; gap: 14px; font-size: 12px; color: var(--muted); }
+.seat-legend span { display: inline-flex; align-items: center; gap: 5px; }
+.seat-key { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
