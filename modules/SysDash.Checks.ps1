@@ -489,6 +489,23 @@ function Get-SdCheckUpdates {
         $days = ((Get-Date) - [datetime]$ok[0].date).TotalDays
         if ($days -gt $Limits.updateDays) { Add-SdIssue $r 'warning' ('No update has installed in {0} days.' -f [int]$days) 'Open Settings > Windows Update to see why.' }
     } elseif ($rows.Count) { Add-SdFact $r 'Last update installed' 'None found' }
+    # This month's security update: Patch Tuesday is the second Tuesday. A week after it, a cumulative update should be in.
+    $now = Get-Date
+    $pt = $null
+    foreach ($m in @($now, $now.AddMonths(-1))) {
+        $d = Get-Date -Year $m.Year -Month $m.Month -Day 1 -Hour 0 -Minute 0 -Second 0
+        while ($d.DayOfWeek -ne 'Tuesday') { $d = $d.AddDays(1) }
+        $d = $d.AddDays(7)
+        if ($d -le $now) { $pt = $d; break }
+    }
+    $cu = @($rows | Where-Object { $_.result -like 'Succeeded*' -and $_.title -match 'Cumulative Update' -and $_.title -notmatch '\.NET|Preview' } | Sort-Object { $_.date } -Descending) | Select-Object -First 1
+    if ($pt -and $rows.Count) {
+        $r.extra.patchTuesday = $pt.ToString('yyyy-MM-dd')
+        Add-SdFact $r 'Last security update' $(if ($cu) { $cu.date.Substring(0, 10) } else { 'None found' }) 'patchtuesday'
+        if (($now - $pt).TotalDays -ge $Limits.patchGraceDays -and (-not $cu -or [datetime]$cu.date -lt $pt)) {
+            Add-SdIssue $r 'warning' ('Windows has not installed this month''s security update (Patch Tuesday was {0}).' -f $pt.ToString('MMM d')) 'Open Settings > Windows Update and install the latest cumulative update.' 'patchtuesday'
+        }
+    }
     if ($recentFail.Count) {
         $titles = @($recentFail | ForEach-Object { $_.title } | Sort-Object -Unique)
         Add-SdIssue $r 'warning' ('{0} update install(s) failed in the last 30 days.' -f $recentFail.Count) ('Failed: ' + (($titles | Select-Object -First 3) -join '; '))
@@ -784,6 +801,204 @@ function Get-SdCheckApps {
     $newest = @($rows | Where-Object { $_.installed } | Sort-Object { $_.installed } -Descending | Select-Object -First 1)
     if ($newest.Count) { Add-SdFact $r 'Newest' ('{0} ({1})' -f $newest[0].name, $newest[0].installed) }
     Add-SdTable $r 'Installed apps' @((New-SdCol 'name' 'Name'), (New-SdCol 'version' 'Version'), (New-SdCol 'publisher' 'Publisher'), (New-SdCol 'installed' 'Installed'), (New-SdCol 'sizeMB' 'Size (MB)' -Num -Calc 'appsize'), (New-SdCol 'scope' 'For')) @($rows | Sort-Object { $_.name }) -Filter -Note 'From the registry''s uninstall lists. Store apps are not listed.'
+    return $r
+}
+
+# ---------------------------------------------------------------- software updates (online, person-started only)
+function Compare-SdVersion {
+    <# 1 if B is newer than A, 0 if the same, -1 if older, $null if they cannot be compared. #>
+    param([string]$A, [string]$B)
+    if (-not $A -or -not $B) { return $null }
+    $na = [regex]::Matches($A, '\d+') | ForEach-Object { [int64]$_.Value }
+    $nb = [regex]::Matches($B, '\d+') | ForEach-Object { [int64]$_.Value }
+    $na = @($na); $nb = @($nb)
+    if (-not $na.Count -or -not $nb.Count) { if ($A -eq $B) { return 0 } else { return $null } }
+    for ($i = 0; $i -lt [Math]::Max($na.Count, $nb.Count); $i++) {
+        $x = if ($i -lt $na.Count) { $na[$i] } else { 0 }
+        $y = if ($i -lt $nb.Count) { $nb[$i] } else { 0 }
+        if ($y -gt $x) { return 1 }
+        if ($y -lt $x) { return -1 }
+    }
+    return 0
+}
+function Get-SdWingetTable {
+    <# Parses a winget text table (list, pin list). Column positions come from the header line above the dashes, so it
+       works in any language as long as the columns keep their order. Returns rows as arrays of cell text. #>
+    param([string[]]$Lines)
+    $out = New-Object System.Collections.ArrayList
+    $dash = -1
+    for ($i = 1; $i -lt $Lines.Count; $i++) { if ($Lines[$i] -match '^-{10,}\s*$') { $dash = $i; break } }
+    if ($dash -lt 1) { return ,$out }
+    # the header may carry progress-bar junk before it: keep the text after the last carriage return
+    $head = ($Lines[$dash - 1] -split "`r")[-1]
+    $starts = @([regex]::Matches($head, '\S+(?: \S+)*') | ForEach-Object { $_.Index })
+    if ($starts.Count -lt 2) { return ,$out }
+    for ($i = $dash + 1; $i -lt $Lines.Count; $i++) {
+        $l = $Lines[$i]
+        if (-not $l.Trim() -or $l.Length -lt $starts[1]) { continue }
+        $cells = @()
+        for ($c = 0; $c -lt $starts.Count; $c++) {
+            $a = $starts[$c]; $b = if ($c + 1 -lt $starts.Count) { $starts[$c + 1] } else { $l.Length }
+            $cells += $(if ($a -lt $l.Length) { $l.Substring($a, [Math]::Min($b, $l.Length) - $a).Trim() } else { '' })
+        }
+        if ($cells[1]) { [void]$out.Add($cells) }
+    }
+    return ,$out
+}
+function Invoke-SdWinget {
+    <# Runs winget.exe read-only, never accepting terms. Returns @{ code; lines; text }. #>
+    param([string[]]$Arguments, [int]$TimeoutSec = 180)
+    $exe = (Get-Command winget.exe -ErrorAction SilentlyContinue).Source
+    if (-not $exe) { return $null }
+    $psi = New-Object Diagnostics.ProcessStartInfo
+    $psi.FileName = $exe
+    $psi.Arguments = ($Arguments -join ' ')
+    $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true
+    $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true
+    $psi.StandardOutputEncoding = [Text.Encoding]::UTF8
+    $p = [Diagnostics.Process]::Start($psi)
+    $so = $p.StandardOutput.ReadToEndAsync()
+    if (-not $p.WaitForExit($TimeoutSec * 1000)) { try { $p.Kill() } catch { }; throw "winget did not answer within $TimeoutSec seconds" }
+    $text = $so.Result
+    return @{ code = $p.ExitCode; text = $text; lines = @($text -split "`n" | ForEach-Object { $_.TrimEnd("`r") }) }
+}
+function Get-SdUniGetIgnores {
+    <# UniGetUI's ignored updates (read-only). Keys look like "Winget\Mozilla.Firefox"; the value "*" ignores every
+       version, anything else ignores that one version. Returns id -> version ('*' for all). #>
+    $map = @{}
+    $cands = @((Join-Path $env:USERPROFILE '.wingetui\IgnoredPackageUpdates.json'))
+    foreach ($root in @((Join-Path $env:LOCALAPPDATA 'UniGetUI'), (Join-Path $env:APPDATA 'UniGetUI'))) {
+        if (Test-Path -LiteralPath $root) { $cands += @(Get-ChildItem -LiteralPath $root -Recurse -Filter 'IgnoredPackageUpdates*.json' -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName }) }
+    }
+    foreach ($f in $cands) {
+        if (-not (Test-Path -LiteralPath $f)) { continue }
+        try {
+            $j = [IO.File]::ReadAllText($f) | ConvertFrom-Json
+            foreach ($pr in $j.PSObject.Properties) { $id = ($pr.Name -split '\\')[-1]; if ($id) { $map[$id.ToLower()] = [string]$pr.Value } }
+        } catch { }
+    }
+    return $map
+}
+function Get-SdKev {
+    <# CISA's Known Exploited Vulnerabilities list, downloaded at most once every kevMaxAgeHours and kept in the cache
+       folder. Only called when the person pressed Check for updates. #>
+    param($Limits, $Result)
+    $file = if ($Limits.cacheDir) { Join-Path $Limits.cacheDir 'kev.json' } else { Join-Path $env:TEMP 'SystemDash-kev.json' }
+    $fresh = (Test-Path -LiteralPath $file) -and (((Get-Date) - (Get-Item -LiteralPath $file).LastWriteTime).TotalHours -lt $Limits.kevMaxAgeHours)
+    if (-not $fresh) {
+        try {
+            [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+            $resp = Invoke-WebRequest -Uri 'https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json' -UseBasicParsing -UserAgent $Limits.userAgent -TimeoutSec 60
+            [IO.File]::WriteAllText($file, $resp.Content, (New-Object Text.UTF8Encoding($false)))
+            $Result.extra.kevDownloaded = $true
+        } catch {
+            if (-not (Test-Path -LiteralPath $file)) { Add-SdUnavailable $Result 'CISA Known Exploited Vulnerabilities list' ('Not available: ' + (($_.Exception.Message -split "`r?`n")[0])); return $null }
+            Add-SdUnavailable $Result 'Fresh CISA list' 'Not available: using the saved copy'
+        }
+    }
+    try {
+        $j = [IO.File]::ReadAllText($file) | ConvertFrom-Json
+        $Result.extra.kevVersion = [string]$j.catalogVersion
+        $Result.extra.kevCount = @($j.vulnerabilities).Count
+        return @($j.vulnerabilities)
+    } catch { Add-SdUnavailable $Result 'CISA Known Exploited Vulnerabilities list' 'Not available: the saved copy could not be read'; return $null }
+}
+function Test-SdKevMatch {
+    <# Does a KEV entry (vendorProject, product) name this app? Maker must match the app's name or WinGet id, and the
+       product must appear in the app's name. Chromium entries also cover Chrome, Edge, Brave, Opera and Vivaldi. #>
+    param($App, $Kev)
+    $name = ([string]$App.name).ToLower(); $id = ([string]$App.id).ToLower()
+    $vendor = ([string]$Kev.vendorProject).ToLower(); $product = ([string]$Kev.product).ToLower()
+    if (-not $product -or $product.Length -lt 3) { return $false }
+    if ($product -match '^chromium') { return ($name -match 'chrome|edge|brave|opera|vivaldi' -and $name -notmatch 'webview') }
+    $vfirst = ($vendor -split '[\s,]+')[0]
+    $vendorOk = $vfirst.Length -ge 3 -and ($name.Contains($vfirst) -or $id.Contains($vfirst) -or $name.Contains($vendor))
+    $prodWords = @($product -split '[^a-z0-9\-\+]+' | Where-Object { $_.Length -ge 3 -and $_ -notmatch '^(and|for|the|windows|server|desktop|client|app)$' })
+    $prodOk = $name.Contains($product) -or ($prodWords.Count -and @($prodWords | Where-Object { $name.Contains($_) }).Count -eq $prodWords.Count)
+    return ($vendorOk -and $prodOk)
+}
+function Get-SdCheckSoftware {
+    param($Limits)
+    $r = New-SdResult 'software' 'Software updates'
+    $r.extra.method = ''
+    $list = New-Object System.Collections.ArrayList
+    # 1. WinGet's own PowerShell module (no text parsing), if installed
+    $mod = Get-Module -ListAvailable -Name Microsoft.WinGet.Client | Sort-Object Version -Descending | Select-Object -First 1
+    if ($mod) {
+        try {
+            Import-Module $mod.Path -ErrorAction Stop
+            foreach ($p in @(Get-WinGetPackage -ErrorAction Stop | Where-Object { $_.IsUpdateAvailable })) {
+                [void]$list.Add(@{ name = [string]$p.Name; id = [string]$p.Id; installed = [string]$p.InstalledVersion; available = [string](@($p.AvailableVersions) | Select-Object -First 1); source = [string]$p.Source })
+            }
+            $r.extra.method = 'WinGet PowerShell module'
+        } catch { $list.Clear(); Add-SdUnavailable $r 'WinGet PowerShell module' ('Not available: ' + (($_.Exception.Message -split "`r?`n")[0])) }
+    }
+    # 2. winget.exe's text table. Never --accept-source-agreements: if WinGet wants its terms accepted, say so.
+    if (-not $r.extra.method) {
+        $w = $null
+        try { $w = Invoke-SdWinget @('list', '--upgrade-available', '--disable-interactivity') $Limits.wingetTimeoutSec } catch { Add-SdUnavailable $r 'WinGet' ('Not available: ' + $_.Exception.Message) }
+        if ($w -and $w.text -match 'unrecognized|nicht erkannt|non reconnu|no reconocido') { try { $w = Invoke-SdWinget @('list', '--upgrade-available') $Limits.wingetTimeoutSec } catch { } }
+        if (-not $w -and -not @($r.unavailable).Count) { Add-SdUnavailable $r 'WinGet' 'Not available: winget.exe is not installed (App Installer from the Microsoft Store)' }
+        elseif ($w -and $w.text -match 'agreement|Vereinbarung|contrat|acuerdo|accordo') {
+            Add-SdIssue $r 'info' 'WinGet has not been set up yet, so updates could not be checked.' 'Open a terminal, run "winget list" once and accept Microsoft''s source terms yourself. SystemDash never accepts them for you.' 'wingetterms'
+        } elseif ($w) {
+            foreach ($c in (Get-SdWingetTable $w.lines)) {
+                if ($c.Count -lt 4) { continue }
+                [void]$list.Add(@{ name = $c[0]; id = $c[1]; installed = $c[2]; available = $c[3]; source = $(if ($c.Count -gt 4) { $c[4] } else { '' }) })
+            }
+            $r.extra.method = 'winget list --upgrade-available'
+        }
+    }
+    # 3. What the person already hid: WinGet pins and UniGetUI's ignored updates
+    $pins = @{}
+    try { $pw = Invoke-SdWinget @('pin', 'list', '--disable-interactivity') 60; if ($pw -and $pw.code -eq 0) { foreach ($c in (Get-SdWingetTable $pw.lines)) { $pins[$c[1].ToLower()] = $true } } } catch { }
+    $ign = Get-SdUniGetIgnores
+    $rows = New-Object System.Collections.ArrayList
+    $hidden = 0
+    foreach ($a in $list) {
+        $id = [string]$a.id; $key = $id.ToLower()
+        if (-not $id -or $id -match '^(Steam App|Uplay|EpicGames|GOG)' -or $a.name -match '^(Steam App \d+)') { $hidden++; continue }   # game launchers update their own games
+        if ($a.installed -match '^(Unknown|<|\?)' -or -not $a.installed) { $hidden++; continue }
+        $cmp = Compare-SdVersion $a.installed $a.available
+        if ($null -ne $cmp -and $cmp -le 0) { $hidden++; continue }
+        if ($pins.ContainsKey($key) -or ($ign.ContainsKey($key) -and ($ign[$key] -eq '*' -or $ign[$key] -eq $a.available))) { $hidden++; continue }
+        [void]$rows.Add([ordered]@{ name = $a.name; id = $id; installed = $a.installed; available = $a.available; source = $a.source; kev = '' })
+    }
+    # Known exploited vulnerabilities (CISA KEV): only for apps that have an update, only recent entries. A heuristic:
+    # matched by maker and product name, because Windows apps do not publish which versions each CVE affects.
+    $kev = $null
+    if ($rows.Count) { $kev = Get-SdKev $Limits $r }
+    $kevHits = 0
+    if ($kev) {
+        $since = (Get-Date).AddDays(-$Limits.kevDays)
+        $recent = @($kev | Where-Object { $_.dateAdded -and [datetime]$_.dateAdded -ge $since })
+        foreach ($row in $rows) {
+            $hits = @($recent | Where-Object { Test-SdKevMatch $row $_ } | Sort-Object { $_.dateAdded } -Descending)
+            $row.kev = $(if ($hits.Count) { ($hits[0].cveID + $(if ($hits.Count -gt 1) { ' (+{0})' -f ($hits.Count - 1) } else { '' })) } else { '' })
+            if ($hits.Count) {
+                $kevHits++
+                $h0 = $hits[0]
+                $i = [ordered]@{ sev = 'critical'; check = 'software'; c = 'kev'
+                    text = ('{0} is out of date and CISA lists {1} actively exploited vulnerabilit{2} in it ({3}, added {4}).' -f $row.name, $hits.Count, $(if ($hits.Count -eq 1) { 'y' } else { 'ies' }), $h0.cveID, $h0.dateAdded)
+                    hint = ('Update it now ({0} -> {1}). Possible exposure: SystemDash matches by name and cannot see which versions each CVE affects. {2}' -f $row.installed, $row.available, [string]$h0.shortDescription)
+                    link = ('https://www.cisa.gov/known-exploited-vulnerabilities-catalog?search_api_fulltext=' + $h0.cveID); linkText = 'CISA' }
+                [void]$r.issues.Add($i)
+            }
+        }
+        Add-SdFact $r 'Known exploited (CISA)' $kevHits 'kev'
+    }
+    $r.extra.apps = @($rows)
+    $r.extra.hidden = $hidden
+    if ($r.extra.method) {
+        Add-SdFact $r 'Apps with updates' $rows.Count 'swupdates'
+        Add-SdFact $r 'Hidden by your ignores and pins' $hidden 'pins'
+        Add-SdFact $r 'Checked with' $r.extra.method
+        if ($rows.Count) {
+            $names = (@($rows | Select-Object -First 3 | ForEach-Object { $_.name }) -join ', ')
+            Add-SdIssue $r 'warning' ('{0} app{1} have updates.' -f $rows.Count, $(if ($rows.Count -eq 1) { '' } else { 's' })) ('Including ' + $names + '. Update them with UniGetUI or WinGet.') 'swupdates'
+        }
+        Add-SdTable $r 'Apps with updates' @((New-SdCol 'name' 'App'), (New-SdCol 'installed' 'Installed'), (New-SdCol 'available' 'Available'), (New-SdCol 'kev' 'Known exploited' -Calc 'kev'), (New-SdCol 'source' 'Source'), (New-SdCol 'id' 'WinGet id')) @($rows) -Filter -Note 'Read only: SystemDash never installs anything. Use UniGetUI (or winget upgrade) to update. Apps you pinned in WinGet or ignored in UniGetUI are left out.'
+    }
     return $r
 }
 

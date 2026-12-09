@@ -69,6 +69,11 @@ const DEFS = {
   devcode: D('Device Manager code', 'Configuration Manager error code', 'The same code Device Manager shows. 10 = cannot start, 28 = no driver, 43 = stopped after reporting problems. Code 45 (not connected) is ignored.'),
   signed: D('Signed driver', 'The driver carries a valid digital signature', 'Unsigned drivers are not checked by Microsoft and are a common cause of crashes.'),
   drvage: D('Driver age', 'Age = today - driver date, in years', 'Microsoft\'s own drivers carry a fixed 2006 date, so they are left out.'),
+  swupdates: D('Apps with updates', 'Apps WinGet says have a newer version, minus the ones you hid', 'Out-of-date apps are the most common way in for attackers. SystemDash only warns; update with UniGetUI or WinGet.'),
+  pins: D('Hidden by your ignores', 'WinGet pins + UniGetUI ignored updates + game-launcher apps + versions that are not newer', 'SystemDash respects what you already told WinGet or UniGetUI to skip, so it does not nag about them.'),
+  wingetterms: D('WinGet terms', 'WinGet asks once to accept Microsoft\'s source terms', 'SystemDash never accepts terms for you. Run "winget list" in a terminal once and accept them yourself.'),
+  kev: D('Known exploited (CISA)', 'Out-of-date app + a recent entry for it in CISA\'s Known Exploited Vulnerabilities list', 'CISA lists vulnerabilities attackers are using right now. A match means: update this app first. It is matched by maker and product name, so treat it as possible exposure, not proof.', 'The list is downloaded at most once a day, only when you press Check for updates.'),
+  patchtuesday: D('This month\'s security update', 'Patch Tuesday = second Tuesday of the month; a cumulative update should be installed within a week of it', 'Microsoft ships Windows security fixes on Patch Tuesday. Missing it leaves known holes open.'),
   appsize: D('App size', 'The size the installer recorded', 'Often missing or out of date; not a measurement.'),
 };
 

@@ -4,6 +4,7 @@
 import { h, ago, fmtBytes } from './util.js';
 import * as S from './store.js';
 import { calc } from './formulas.js';
+import * as bridge from './bridge.js';
 
 // ---- small pieces ------------------------------------------------------------------------------------------------
 export const emptyState = (title, body, action) =>
@@ -41,7 +42,9 @@ export function issueList(issues, { link = false } = {}) {
       sevChip(i.sev),
       h('span', { class: 'issue-text' },
         h('span', i.c ? { ...calc(i.c) } : null, i.text),
-        i.hint ? h('small', null, i.hint) : null),
+        i.hint ? h('small', null, i.hint) : null,
+        // a vulnerability's page (CISA or NVD only; the backend checks the address and opens the default browser)
+        i.link ? h('a', { class: 'issue-ext', href: i.link, onclick: (e) => { e.preventDefault(); e.stopPropagation(); bridge.request('open.url', { url: i.link }).catch(() => {}); } }, `${i.linkText || 'Details'} \u2197`) : null),
       link && pg ? h('a', { class: 'issue-go', href: `#/p/${pg.id}` }, `${pg.short || pg.title} ›`) : null);
   }));
 }
@@ -199,7 +202,8 @@ export function pageCard(p) {
   },
     h('header', { class: 'pcard-head' }, h('h3', null, p.title), sevCounts(n)),
     facts.length ? h('dl', { class: 'kv pcard-facts' }, facts.map((f) => [h('dt', null, f.c ? h('span', calc(f.c), f.l) : f.l), h('dd', { class: f.p ? 'pii' : null }, f.v === '' ? '—' : f.v)]))
-      : h('p', { class: 'muted pcard-empty' }, failed ? 'The check failed.' : loadingNow ? 'Checking...' : 'Not checked yet.'),
+      : h('p', { class: 'muted pcard-empty' }, failed ? 'The check failed.' : loadingNow ? 'Checking...' : 'Not checked yet.',
+        p.online && !loadingNow ? h('button', { class: 'btn pcard-btn', type: 'button', disabled: S.state.halted || S.state.sync.running ? true : null, onclick: (e) => { e.stopPropagation(); S.runChecks(p.checks).catch(() => {}); } }, 'Check now') : null),
     p.live ? liveLine(p.id) : null,
-    h('footer', { class: 'pcard-foot' }, h('small', null, loadingNow ? 'Checking now...' : at ? `Checked ${ago(at)}` : ''), h('span', { class: 'go' }, 'Details ›')));
+    h('footer', { class: 'pcard-foot' }, h('small', null, loadingNow ? 'Checking now...' : at ? `Checked ${ago(at)}${p.online ? ' \u00b7 online' : ''}` : p.online ? 'Goes online when checked' : ''), h('span', { class: 'go' }, 'Details ›')));
 }

@@ -22,10 +22,13 @@ const LISTS = {
   devices: { col: 'name', sub: (r) => ['Device problem', r.what].filter(Boolean).join(' \u00b7 ') },
   drivers: { col: 'name', sub: (r) => ['Driver', r.provider, r.version].filter(Boolean).join(' \u00b7 ') },
   events: { col: 'source', sub: (r) => [`Event ${r.id}`, `${r.count}x`, r.level].filter(Boolean).join(' \u00b7 ') },
+  software: { col: 'name', sub: (r) => ['Update available', `${r.installed} \u2192 ${r.available}`].join(' \u00b7 ') },
   updates: { col: 'title', sub: (r) => ['Update', r.date, r.result].filter(Boolean).join(' \u00b7 ') },
 };
 function index() {
   const items = S.PAGES.map((p) => ({ id: `pg:${p.id}`, name: p.title, href: `#/p/${p.id}`, sub: 'Page', words: p.words || '' }));
+  // CVE ids from the software check, so "CVE-2024-..." finds the app it was matched to
+  (S.result('software')?.extra?.apps || []).filter((a) => a.kev).forEach((a) => items.push({ id: `kev:${a.id}`, name: a.kev.split(' ')[0], href: '#/p/software', sub: `Known exploited \u00b7 ${a.name}` }));
   S.state.results.forEach((r, id) => {
     const l = LISTS[id]; const pg = S.pageOfCheck(id); if (!l || !pg) return;
     (r.sections || []).filter((s) => s.kind === 'table' && (s.cols || []).some((c) => c.k === l.col)).forEach((s) => (s.rows || []).forEach((row, i) => {
