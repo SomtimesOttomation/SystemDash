@@ -733,3 +733,11 @@ pre.cmd { white-space: pre-wrap; overflow-wrap: anywhere; background: var(--surf
 .s-edit-row .v { text-align: right; white-space: nowrap; color: var(--muted); }
 .s-edit-row select, .s-lim { font: inherit; font-size: 12px; padding: 3px 5px; border-radius: 6px; border: 1px solid var(--line); background: var(--surface2); color: var(--text); min-width: 0; }
 .modal:has(.s-edit) { width: min(780px, 100%); }
+
+/* a table cell that copies a command (Software updates > Source) */
+.copy-cell { position: relative; display: inline-flex; align-items: center; gap: 6px; background: none; border: 1px dashed transparent; border-radius: 6px; padding: 1px 6px; margin: -2px -6px; font: inherit; color: var(--accent2); cursor: copy; }
+.copy-cell:hover, .copy-cell:focus-visible { border-color: var(--accent2); background: color-mix(in srgb, var(--accent2) 8%, transparent); outline: none; }
+.copy-ico { font-size: 12px; opacity: .7; }
+.copy-tip { position: absolute; right: 0; bottom: calc(100% + 6px); z-index: 30; white-space: nowrap; padding: 6px 10px; border-radius: 8px; background: var(--text); color: var(--surface); font: 12px/1.3 Consolas, "Cascadia Mono", monospace; box-shadow: var(--shadow); opacity: 0; pointer-events: none; transition: opacity .12s; }
+.copy-cell:hover .copy-tip, .copy-cell:focus-visible .copy-tip, .copy-cell.copied .copy-tip, .copy-cell.copy-failed .copy-tip { opacity: 1; }
+.copy-cell.copied { color: var(--good); border-color: var(--good); }
