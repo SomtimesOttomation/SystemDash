@@ -1,0 +1,24 @@
+{
+  "contract": 1,
+  "id": "sysdash",
+  "name": "System",
+  "title": "System",
+  "versionFile": "VERSION",
+  "icon": "ui/img/tab-icon.svg",
+  "backend": "modules/SystemDash.Host.psm1",
+  "ui": "ui",
+  "entry": "index.html",
+  "standalone": "Start-SystemDash.bat",
+  "dataSources": [
+    {
+      "name": "Local system (CIM/WMI, event logs)",
+      "terms": "https://learn.microsoft.com/en-us/windows/win32/wmisdk/wmi-start-page"
+    },
+    {
+      "name": "GitHub releases (update check, only when you ask)",
+      "terms": "https://docs.github.com/en/site-policy/github-terms/github-terms-of-service"
+    }
+  ],
+  "category": "System",
+  "kind": "tool"
+}

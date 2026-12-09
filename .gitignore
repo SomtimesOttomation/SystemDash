@@ -1,0 +1,9 @@
+# probe results can hold personal data (account names, keys in error text): never commit them
+tools/probe-output/
+probe-output/
+# reports and logs hold identifying data about the PC: never commit them
+reports/
+*.report.html
+*.report.json
+lib/
+update/
