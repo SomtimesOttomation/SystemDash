@@ -642,3 +642,80 @@ a.plink:hover { color: var(--accent2); }
 .seat-legend { display: flex; gap: 14px; font-size: 12px; color: var(--muted); }
 .seat-legend span { display: inline-flex; align-items: center; gap: 5px; }
 .seat-key { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+
+/* ======================================================================================================
+   Sensors page: a gamer-style sensor panel. Always dark (an in-case LCD look) in both themes; with Glass it turns
+   translucent. Own tokens (--s-*) so it never changes the rest of the dash.
+   ====================================================================================================== */
+.sens { --s-bg: #07090d; --s-card: #0e131c; --s-card2: #141a25; --s-line: #1e2635; --s-ink: #e9eef7; --s-muted: #8a95ab; --s-track: #1a2232;
+  --s-ok: #2be38a; --s-warn: #ffb020; --s-bad: #ff4d4d;
+  background: radial-gradient(900px 420px at 15% -10%, #10223a 0, transparent 60%), radial-gradient(700px 380px at 100% 0, #2a0f2a 0, transparent 55%), var(--s-bg);
+  color: var(--s-ink); border-radius: 18px; padding: 18px; margin-top: 4px; }
+:root[data-glass] .sens { background: color-mix(in srgb, #07090d calc(55% + var(--frost, .6) * 40%), transparent); }
+.sens .s-num { font-family: Rajdhani, "Bahnschrift", "Segoe UI", system-ui, sans-serif; font-variant-numeric: tabular-nums; }
+.s-top { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
+.s-top h1 { margin: 0; font: 700 26px/1 "Bahnschrift", "Segoe UI", sans-serif; letter-spacing: .03em; }
+.s-top h1 span { color: #28d7ff; }
+.s-chips { display: flex; gap: 8px; flex-wrap: wrap; margin-left: auto; align-items: center; }
+.s-chip { padding: 5px 11px; border-radius: 999px; background: var(--s-card2); border: 1px solid var(--s-line); font-size: 12px; color: var(--s-muted); }
+.s-chip.live::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--s-ok); margin-right: 6px; box-shadow: 0 0 8px var(--s-ok); }
+.s-btn { padding: 7px 14px; border-radius: 10px; border: 1px solid #2b3850; background: #172236; color: var(--s-ink); font: inherit; cursor: pointer; }
+.s-btn.hot { background: linear-gradient(90deg, #0f9fd0, #b0237f); border: 0; font-weight: 600; }
+.s-btn:disabled { opacity: .5; cursor: default; }
+.s-card { background: linear-gradient(180deg, #111724, #0c1018); border: 1px solid var(--s-line); border-radius: 16px; box-shadow: inset 0 1px 0 rgba(255,255,255,.04), 0 10px 30px rgba(0,0,0,.35); }
+.s-box { padding: 14px 16px; }
+.s-box h2 { margin: 0 0 10px; font: 700 13px "Bahnschrift", "Segoe UI", sans-serif; letter-spacing: .12em; color: var(--s-muted); display: flex; justify-content: space-between; gap: 8px; }
+.s-dials { display: grid; gap: 14px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.s-dials.n1 { grid-template-columns: minmax(0, 1fr); } .s-dials.n3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.s-dial { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 14px; align-items: center; padding: 14px; }
+.s-dials.n3 .s-dial { grid-template-columns: minmax(0, 1fr); justify-items: center; }
+.s-dialsvg { width: 240px; height: 240px; }
+.s-side { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; align-content: center; }
+.s-dev { grid-column: 1 / -1; font-size: 11px; color: var(--s-muted); letter-spacing: .06em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.s-mini { background: var(--s-card2); border: 1px solid var(--s-line); border-radius: 12px; padding: 9px 12px; }
+.s-mini small { display: block; color: var(--s-muted); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.s-mini b { font-size: 24px; font-weight: 700; }
+.s-mini i { font-style: normal; color: var(--s-muted); font-size: 13px; margin-left: 3px; }
+.s-mini.wide { margin-bottom: 8px; }
+.s-row2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: 14px; margin-top: 14px; }
+.s-row2.single { grid-template-columns: minmax(0, 1fr); }
+.s-cores { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.s-core { border-radius: 10px; padding: 8px 10px; border: 1px solid var(--s-line); position: relative; overflow: hidden; }
+.s-core .cn { font-size: 11px; color: rgba(255,255,255,.78); }
+.s-core .ck { font-size: 22px; font-weight: 700; line-height: 1.05; }
+.s-core .ct { font-size: 12px; color: rgba(255,255,255,.85); }
+.s-core .ld { position: absolute; left: 0; bottom: 0; height: 3px; background: #fff; opacity: .75; }
+.s-core.best::after { content: "\2605"; position: absolute; top: 5px; right: 8px; font-size: 12px; color: #ffe27a; }
+.s-legend { display: flex; gap: 10px; font-size: 11px; color: var(--s-muted); margin-top: 10px; align-items: center; flex-wrap: wrap; }
+.s-ramp { height: 8px; width: 140px; border-radius: 4px; background: linear-gradient(90deg, #123b63, #0f7fb0, #1fbf8f, #ffb020, #ff4d4d); }
+.s-graphsvg { width: 100%; height: 220px; display: block; }
+.s-gl { display: flex; gap: 14px; font-size: 12px; color: var(--s-muted); margin-top: 6px; flex-wrap: wrap; }
+.s-gl i { display: inline-block; width: 14px; height: 3px; border-radius: 2px; margin-right: 5px; vertical-align: middle; }
+.s-row3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; margin-top: 14px; }
+.s-bar { display: grid; grid-template-columns: minmax(0, 120px) minmax(0, 1fr) 96px; gap: 10px; align-items: center; padding: 5px 0; }
+.s-bar span { font-size: 13px; color: #cfd6e4; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.s-bar b { text-align: right; font-size: 17px; white-space: nowrap; }
+.s-track { height: 10px; border-radius: 5px; background: #0a0e15; border: 1px solid var(--s-line); overflow: hidden; }
+.s-track i { display: block; height: 100%; border-radius: 5px; background: linear-gradient(90deg, #0f9fd0, #28d7ff); transition: width .5s; }
+.s-big { display: flex; align-items: baseline; gap: 6px; }
+.s-big b { font-size: 44px; font-weight: 700; line-height: 1; }
+.s-big i { font-style: normal; color: var(--s-muted); }
+.s-spark { width: 100%; height: 60px; display: block; margin-top: 6px; }
+.s-alerts { margin-top: 14px; padding: 12px 16px; display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+.s-alerts small { color: var(--s-muted); }
+.s-al { padding: 5px 11px; border-radius: 999px; font-size: 12px; border: 1px solid; }
+.s-al.ok { color: var(--s-ok); border-color: #1d5a3d; } .s-al.warn { color: var(--s-warn); border-color: #6b4c12; } .s-al.bad { color: var(--s-bad); border-color: #6d2323; }
+.s-note { color: var(--s-muted); font-size: 12px; margin: 12px 2px 0; }
+.s-empty { padding: 20px 22px; }
+.s-empty h2 { margin: 0 0 10px; font-size: 18px; }
+.s-empty li { margin: 6px 0; } .s-empty p small { color: var(--s-muted); }
+@media (max-width: 1100px) { .s-dials, .s-dials.n3 { grid-template-columns: minmax(0, 1fr); } .s-row2 { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 620px) { .s-dial { grid-template-columns: minmax(0, 1fr); justify-items: center; } .s-cores { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+/* Edit panel (in the dash's own dialog) */
+.s-edit .s-edit-q { width: 100%; margin: 6px 0 4px; }
+.s-edit-list { max-height: 58vh; overflow: auto; }
+.s-edit-dev { margin: 12px 0 4px; font-size: 12px; font-weight: 700; color: var(--muted); }
+.s-edit-row { display: grid; grid-template-columns: minmax(0, 1fr) 86px 110px 64px 64px; gap: 6px; align-items: center; padding: 5px 2px; border-bottom: 1px solid var(--line); font-size: 13px; }
+.s-edit-row .v { text-align: right; white-space: nowrap; color: var(--muted); }
+.s-edit-row select, .s-lim { font: inherit; font-size: 12px; padding: 3px 5px; border-radius: 6px; border: 1px solid var(--line); background: var(--surface2); color: var(--text); min-width: 0; }
+.modal:has(.s-edit) { width: min(780px, 100%); }

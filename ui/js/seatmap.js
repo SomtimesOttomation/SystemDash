@@ -56,6 +56,8 @@ export function seats() {
     }
     issues.filter((i) => !used.has(i)).forEach((i) => out.push({ color: COLOR[i.sev], label: i.text, page: pg }));
   });
+  // sensors with limits, as last read on the Sensors page
+  S.state.sensorSeats.forEach((s) => out.push(s));
   return out;
 }
 
@@ -105,7 +107,7 @@ export function seatMap({ width = 340 } = {}) {
     c.setAttribute('cx', (width / 2 + p.x * R).toFixed(1)); c.setAttribute('cy', (hgt - rad - 4 - p.y * R).toFixed(1)); c.setAttribute('r', rad.toFixed(1));
     c.setAttribute('class', `seat seat-${s.color}`);
     const t = document.createElementNS(ns, 'title'); t.textContent = s.label; c.append(t);
-    if (s.page) c.addEventListener('click', () => { location.hash = `#/p/${s.page}`; });
+    if (s.page) c.addEventListener('click', () => { location.hash = s.page === 'sensors' ? '#/sensors' : `#/p/${s.page}`; });
     svg.append(c);
   });
   // the big number in the middle: problems + warnings, or a tick when all is well

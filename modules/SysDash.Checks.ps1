@@ -823,3 +823,87 @@ function Get-SdLiveSample {
     }
     return $s
 }
+
+# ---------------------------------------------------------------- HWiNFO sensors (the Sensors page, sampler runspace)
+function Get-SdHwinfo {
+    <# One reading of every sensor HWiNFO shares. Read-only, no admin. First choice: HWiNFO's shared memory
+       (Global\HWiNFO_SENS_SM2, "Shared Memory Support" in HWiNFO's settings; the free version switches it off after
+       12 hours). Fallback: the HWiNFO Gadget values in HKCU\Software\HWiNFO64\VSB (only the sensors ticked there).
+       Returns @{ source; error; count; sig; v = values; names = @(@{ k; dev; label; unit; kind }) when -WithNames }.
+       Layout read here (header, sensor and reading records, sizes taken from the header): HWiNFO's published
+       shared-memory format; no third-party code is used. #>
+    param([bool]$WithNames)
+    $res = [ordered]@{ source = ''; error = ''; count = 0; sig = ''; v = @() }
+    $kinds = @('none', 'temp', 'volt', 'fan', 'current', 'power', 'clock', 'usage', 'other')
+    $mmf = $null; $vs = $null
+    try {
+        $mmf = [IO.MemoryMappedFiles.MemoryMappedFile]::OpenExisting('Global\HWiNFO_SENS_SM2', [IO.MemoryMappedFiles.MemoryMappedFileRights]::Read)
+        $vs = $mmf.CreateViewStream(0, 0, [IO.MemoryMappedFiles.MemoryMappedFileAccess]::Read)
+        # one copy of the header, then of everything up to the last reading; parsed from the copy
+        $hd = New-Object byte[] 44
+        [void]$vs.Read($hd, 0, 44)
+        $sig = [BitConverter]::ToUInt32($hd, 0)
+        if ($sig -eq 0x44414544) { throw 'HWiNFO stopped sharing (shared memory marked inactive)' }     # 'DEAD'
+        $sOff = [BitConverter]::ToUInt32($hd, 20); $sSize = [BitConverter]::ToUInt32($hd, 24); $sNum = [BitConverter]::ToUInt32($hd, 28)
+        $rOff = [BitConverter]::ToUInt32($hd, 32); $rSize = [BitConverter]::ToUInt32($hd, 36); $rNum = [BitConverter]::ToUInt32($hd, 40)
+        if ($rNum -gt 4000 -or $sNum -gt 500 -or $rSize -lt 316 -or $sSize -lt 264) { throw 'unexpected shared-memory layout' }
+        $total = [Math]::Max($rOff + $rNum * $rSize, $sOff + $sNum * $sSize)
+        $all = New-Object byte[] $total
+        [void]$vs.Seek(0, 'Begin')
+        $got = 0; while ($got -lt $total) { $n = $vs.Read($all, $got, $total - $got); if ($n -le 0) { break }; $got += $n }
+        $enc = [Text.Encoding]::Default
+        $str = { param($off, $len) $t = $enc.GetString($all, $off, $len); $z = $t.IndexOf([char]0); if ($z -ge 0) { $t.Substring(0, $z) } else { $t } }
+        $devs = @{}
+        if ($WithNames) {
+            for ($i = 0; $i -lt $sNum; $i++) {
+                $b = $sOff + $i * $sSize
+                $n = & $str ($b + 136) 128; if (-not $n) { $n = & $str ($b + 8) 128 }
+                $devs[$i] = $n
+            }
+        }
+        $vals = New-Object double[] $rNum
+        $names = New-Object System.Collections.ArrayList
+        for ($i = 0; $i -lt $rNum; $i++) {
+            $b = $rOff + $i * $rSize
+            $vals[$i] = [Math]::Round([BitConverter]::ToDouble($all, $b + 284), 3)
+            if ($WithNames) {
+                $label = & $str ($b + 140) 128; if (-not $label) { $label = & $str ($b + 12) 128 }
+                $unit = & $str ($b + 268) 16
+                $dev = [string]$devs[[int][BitConverter]::ToUInt32($all, $b + 4)]
+                $kind = [int][BitConverter]::ToUInt32($all, $b); if ($kind -lt 0 -or $kind -gt 8) { $kind = 8 }
+                [void]$names.Add(@{ k = ($dev + '|' + $label); dev = $dev; label = $label; unit = $unit; kind = $kinds[$kind] })
+            }
+        }
+        $res.source = 'HWiNFO shared memory'; $res.count = $rNum; $res.sig = ('{0}:{1}' -f $sNum, $rNum); $res.v = $vals
+        if ($WithNames) { $res.names = @($names) }
+    } catch {
+        $res.error = $_.Exception.Message
+        # Fallback: the Gadget registry values (formatted strings, e.g. "63 C"; ValueRaw is the number)
+        try {
+            $p = Get-ItemProperty -LiteralPath 'HKCU:\Software\HWiNFO64\VSB' -ErrorAction Stop
+            $n = 0; while ($null -ne $p.("Label$n")) { $n++ }
+            if ($n) {
+                $vals = New-Object double[] $n
+                $names = New-Object System.Collections.ArrayList
+                for ($i = 0; $i -lt $n; $i++) {
+                    $raw = [string]$p.("ValueRaw$i"); $d = 0.0
+                    [void][double]::TryParse(($raw -replace ',', '.'), [Globalization.NumberStyles]::Float, [Globalization.CultureInfo]::InvariantCulture, [ref]$d)
+                    $vals[$i] = $d
+                    if ($WithNames) {
+                        $txt = [string]$p.("Value$i"); $unit = ($txt -replace '^[\s\d\.,\-]+', '').Trim()
+                        $u = $unit.ToLower()
+                        $kind = if ($u -match 'c$|f$' -and $u.Length -le 3) { 'temp' } elseif ($u -eq 'v') { 'volt' } elseif ($u -eq 'rpm') { 'fan' } elseif ($u -eq 'w') { 'power' } elseif ($u -eq 'mhz') { 'clock' } elseif ($u -eq '%') { 'usage' } elseif ($u -eq 'a') { 'current' } else { 'other' }
+                        $dev = [string]$p.("Sensor$i"); $label = [string]$p.("Label$i")
+                        [void]$names.Add(@{ k = ($dev + '|' + $label); dev = $dev; label = $label; unit = $unit; kind = $kind })
+                    }
+                }
+                $res.source = 'HWiNFO Gadget'; $res.count = $n; $res.sig = ('g:{0}' -f $n); $res.v = $vals; $res.error = ''
+                if ($WithNames) { $res.names = @($names) }
+            }
+        } catch { }
+    } finally {
+        if ($vs) { $vs.Dispose() }
+        if ($mmf) { $mmf.Dispose() }
+    }
+    return $res
+}

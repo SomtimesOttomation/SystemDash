@@ -117,6 +117,7 @@ function dataTab() {
       h('li', null, 'This PC only: CIM/WMI, performance counters, the System and Application event logs, the registry (startup apps, installed apps), Windows Update history.'),
       h('li', null, 'As a normal user: anything Windows only shows to administrators is marked "Needs admin" and skipped. SystemDash never asks to elevate.'),
       h('li', null, 'Read-only: nothing is changed, stopped, removed or "fixed".'),
+      h('li', null, 'Sensors: what HWiNFO shares (shared memory or HWiNFO Gadget), only while the Sensors page is open. Never changes fans, clocks or voltages.'),
       h('li', null, 'Never: product keys, passwords or the Security event log.'),
       h('li', null, 'Online: only GitHub, for the update check.')),
     h('p', null, h('button', { class: 'btn', type: 'button', onclick: () => openTraffic() }, 'Traffic details')),

@@ -69,6 +69,7 @@ const DEFS = {
   devcode: D('Device Manager code', 'Configuration Manager error code', 'The same code Device Manager shows. 10 = cannot start, 28 = no driver, 43 = stopped after reporting problems. Code 45 (not connected) is ignored.'),
   signed: D('Signed driver', 'The driver carries a valid digital signature', 'Unsigned drivers are not checked by Microsoft and are a common cause of crashes.'),
   drvage: D('Driver age', 'Age = today - driver date, in years', 'Microsoft\'s own drivers carry a fixed 2006 date, so they are left out.'),
+  hwinfo: D('HWiNFO sensors', 'Read from HWiNFO\'s shared memory, else its Gadget values', 'Only while the Sensors page is open, at the live interval. HWiNFO must be running and sharing.'),
   appsize: D('App size', 'The size the installer recorded', 'Often missing or out of date; not a measurement.'),
 };
 

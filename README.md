@@ -25,10 +25,21 @@ A diagnostics report for your own PC: a DashLauncher tab (id `sysdash`) that als
 | Recent errors | Critical and Error events from the last 7 days, grouped by source |
 | Devices & drivers | Device Manager problem codes, unsigned and old drivers |
 | Installed apps | From the registry's uninstall lists |
+| Sensors | A gamer-style sensor panel from HWiNFO: dials, core map, temperature graph, fans, board, power, with your own widgets and limits (Edit panel) |
 
 Run diagnostics on the overview (or F5) runs every check, one at a time (about 10 to 40 seconds). Re-check on a page
 runs only that page's checks. Automatic re-runs are off by default and opt-in, behind a warning. The status button in
 the navigation bar (and DashLauncher's stop button) pauses runs and live counters until you resume.
+
+## Sensors (HWiNFO)
+
+The Sensors page shows what HWiNFO64 measures. HWiNFO must be running and sharing its sensors:
+
+- **Shared Memory Support** (HWiNFO Settings): every sensor. The free HWiNFO switches it off after 12 hours; tick it again.
+- or **HWiNFO Gadget** (sensor window > Settings > HWiNFO Gadget, "Report value in Gadget"): only the ticked sensors.
+
+Sensors are read only while the Sensors page is open, at the live interval, and stop when paused, hidden or stopped by
+DashLauncher. SystemDash never changes fans, clocks or voltages.
 
 ## Files and data
 

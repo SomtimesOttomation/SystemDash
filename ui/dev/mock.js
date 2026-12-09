@@ -11,7 +11,31 @@ const CHECKS = [['system', 'Windows', 'CIM/WMI'], ['cpu', 'CPU', 'CIM/WMI'], ['m
   ['stability', 'Stability', 'Event log'], ['events', 'Recent errors', 'Event log'], ['devices', 'Devices', 'CIM/WMI'], ['drivers', 'Drivers', 'CIM/WMI'], ['apps', 'Installed apps', 'Registry']];
 const saved = new Map();
 const traffic = { requests: 0, bytes: 0, errors: 0, samples: 0, byKind: {}, byHost: {}, last: [] };
-let halted = false, liveWanted = false, running = null, liveTimer = 0;
+let halted = false, liveWanted = false, sensorsWanted = false, running = null, liveTimer = 0, namesSent = false;
+
+// made-up HWiNFO sensors (shared-memory shape): names now and then, values every reading
+const CPU = 'CPU [#0]: AMD Ryzen 7 7800X3D: Enhanced', GPU = 'GPU [#0]: NVIDIA GeForce RTX 4070 SUPER', MB = 'MSI MAG X670E TOMAHAWK WIFI (Nuvoton NCT6687D)';
+const SN = [
+  [CPU, 'CPU (Tctl/Tdie)', '\u00b0C', 'temp', 66, 45, 92], [CPU, 'CPU Package Power', 'W', 'power', 82, 40, 150], [CPU, 'Core Clocks (avg)', 'MHz', 'clock', 4950, 4400, 5250],
+  [CPU, 'CPU Core Voltage (SVI3 TFN)', 'V', 'volt', 1.2, 1.05, 1.32], [CPU, 'Total CPU Usage', '%', 'usage', 30, 5, 100],
+  ...Array.from({ length: 8 }, (_, i) => [CPU, `Core ${i} Clock (perf #${(i % 4) + 1})`, 'MHz', 'clock', 4900 + i * 20, 4300, 5250]),
+  ...Array.from({ length: 8 }, (_, i) => [CPU, `Core${i} (CCD1)`, '\u00b0C', 'temp', 58 + i, 48, 90]),
+  ...Array.from({ length: 8 }, (_, i) => [CPU, `Core ${i} T0 Usage`, '%', 'usage', 20 + i * 5, 0, 100]),
+  [GPU, 'GPU Temperature', '\u00b0C', 'temp', 67, 50, 84], [GPU, 'GPU Hot Spot Temperature', '\u00b0C', 'temp', 79, 60, 99], [GPU, 'GPU Memory Junction Temperature', '\u00b0C', 'temp', 74, 60, 92],
+  [GPU, 'GPU Clock', 'MHz', 'clock', 2715, 2400, 2850], [GPU, 'GPU Power', 'W', 'power', 196, 140, 219], [GPU, 'GPU Core Load', '%', 'usage', 92, 60, 100], [GPU, 'GPU Fan1', 'RPM', 'fan', 1640, 900, 2200],
+  [MB, 'CPU', 'RPM', 'fan', 1240, 700, 2000], [MB, 'Pump', 'RPM', 'fan', 2710, 2500, 3000], [MB, 'System 1', 'RPM', 'fan', 980, 700, 1600], [MB, 'System 2', 'RPM', 'fan', 960, 700, 1600],
+  [MB, 'MOS', '\u00b0C', 'temp', 57, 45, 80], [MB, '+12V', 'V', 'volt', 12.05, 11.9, 12.2],
+  ['DIMM Temperature Sensor', 'DIMM[0] Temperature', '\u00b0C', 'temp', 46, 38, 55],
+  ['S.M.A.R.T.: Samsung SSD 980 PRO 500GB', 'Drive Temperature', '\u00b0C', 'temp', 51, 40, 66],
+  ['RTSS', 'Framerate', 'FPS', 'other', 141, 90, 165],
+].map(([dev, label, unit, kind, v, lo, hi]) => ({ dev, label, unit, kind, v, lo, hi, k: `${dev}|${label}` }));
+function sensorTick() {
+  SN.forEach((s) => { s.v = Math.max(s.lo, Math.min(s.hi, s.v + (Math.random() - 0.5) * (s.hi - s.lo) * (s.unit === 'V' ? 0.02 : 0.12))); });
+  const d = { source: 'HWiNFO shared memory', error: '', count: SN.length, sig: `5:${SN.length}`, v: SN.map((s) => Math.round(s.v * 1000) / 1000) };
+  if (!namesSent) { d.names = SN.map(({ k, dev, label, unit, kind }) => ({ k, dev, label, unit, kind })); namesSent = true; }
+  traffic.samples++;
+  emit('sensors', d);
+}
 
 const row = (l, v, c, p) => ({ l, v: String(v ?? ''), ...(c ? { c } : {}), ...(p ? { p: true } : {}) });
 const col = (k, t, o = {}) => ({ k, t, ...o });
@@ -187,7 +211,8 @@ const lv = { cpu: 12, perf: 104, mem: 13.4, dr: 2e6, dw: 1e6, nr: 5e5, nt: 6e4, 
 const walk = (v, lo, hi, s) => Math.max(lo, Math.min(hi, v + (Math.random() - 0.5) * s));
 function liveTick() {
   clearTimeout(liveTimer);
-  if (!liveWanted || halted || !settings.liveOn) { liveTimer = setTimeout(liveTick, 500); return; }
+  if (sensorsWanted && !halted && settings.liveOn) sensorTick();
+  if (!liveWanted || halted || !settings.liveOn) { liveTimer = setTimeout(liveTick, sensorsWanted ? settings.liveSeconds * 1000 : 500); return; }
   lv.cpu = walk(lv.cpu, 1, 100, 16); lv.perf = walk(lv.perf, 60, 125, 10); lv.mem = walk(lv.mem, 10, 20, 0.6); lv.dr = walk(lv.dr, 0, 2e8, 1e7); lv.dw = walk(lv.dw, 0, 1e8, 6e6); lv.nr = walk(lv.nr, 0, 3e7, 2e6); lv.nt = walk(lv.nt, 0, 5e6, 2e5); lv.gpu = walk(lv.gpu, 0, 100, 12);
   traffic.samples++;
   emit('live', { at: new Date().toISOString(), cpu: Math.round(lv.cpu), cores: Array.from({ length: 16 }, () => Math.round(walk(lv.cpu, 0, 100, 40))), perfPct: Math.round(lv.perf), memTotal: 33.4e9, memUsed: lv.mem * 1e9, diskR: lv.dr, diskW: lv.dw, diskBusy: Math.round(Math.min(100, lv.dr / 2e6)), netRx: lv.nr, netTx: lv.nt, gpu: Math.round(lv.gpu) });
@@ -212,7 +237,8 @@ export async function request(cmd, args) {
       if (saved.has(id)) { setTimeout(() => deliver(id, true), 10); return 'cached'; }
       return 'missing';
     }
-    case 'live.want': liveWanted = !!args.on; liveTick(); return true;
+    case 'live.want': liveWanted = !!args.on; if (args.sensors && !sensorsWanted) namesSent = false; sensorsWanted = !!args.sensors; if (sensorsWanted) namesSent = false; liveTick(); return true;
+    case 'sensors.alerts': return true;
     case 'settings.set': settings[args.key] = args.value; if (args.key === 'autoRun' && args.value) settings.autoAck = true; liveTick(); return snap();
     case 'sync.run': if (halted) throw new Error('Diagnostics are paused. Resume first.'); if (running) return { started: false, busy: true }; startRun(args.ids); return { started: true, checks: (args.ids || CHECKS).length };
     case 'sync.cancel': if (running) { running = null; emit('sync', { running: false, pct: 0, cancelled: true }); } return true;

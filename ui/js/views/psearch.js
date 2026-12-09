@@ -26,6 +26,8 @@ const LISTS = {
 };
 function index() {
   const items = S.PAGES.map((p) => ({ id: `pg:${p.id}`, name: p.title, href: `#/p/${p.id}`, sub: 'Page', words: p.words || '' }));
+  items.push({ id: 'pg:sensors', name: 'Sensors', href: '#/sensors', sub: 'Page', words: 'hwinfo temperature temp voltage fan rpm clock power gpu cpu panel' });
+  (S.state.sensors.names || []).forEach((n) => items.push({ id: `sn:${n.k}`, name: n.label, href: '#/sensors', sub: `Sensor \u00b7 ${n.dev}` }));
   S.state.results.forEach((r, id) => {
     const l = LISTS[id]; const pg = S.pageOfCheck(id); if (!l || !pg) return;
     (r.sections || []).filter((s) => s.kind === 'table' && (s.cols || []).some((c) => c.k === l.col)).forEach((s) => (s.rows || []).forEach((row, i) => {

@@ -42,7 +42,7 @@ export function issueList(issues, { link = false } = {}) {
       h('span', { class: 'issue-text' },
         h('span', i.c ? { ...calc(i.c) } : null, i.text),
         i.hint ? h('small', null, i.hint) : null),
-      link && pg ? h('a', { class: 'issue-go', href: `#/p/${pg.id}` }, `${pg.short || pg.title} ›`) : null);
+      link && i.check === 'sensors' ? h('a', { class: 'issue-go', href: '#/sensors' }, 'Sensors \u203a') : link && pg ? h('a', { class: 'issue-go', href: `#/p/${pg.id}` }, `${pg.short || pg.title} \u203a`) : null);
   }));
 }
 
