@@ -10,6 +10,11 @@ _Nothing yet._
 
 ## Released
 
+### v0.2.0
+
+**Feature**
+- Health seat map at the top of the overview: one seat per thing tested, Healthy (green), Warning (yellow) or Critical (red), like a parliament seat chart. Hover a seat to see what it is; click it to open its page.
+
 ### v0.1.0
 
 **Feature**
