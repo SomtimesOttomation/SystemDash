@@ -1,6 +1,7 @@
 // Health seat map: a hemicycle like a parliament seat chart. One seat per thing SystemDash tests: green = fine,
 // yellow = warning, red = problem. Greens fill from the left, then yellow, then red, so the share of each reads at a
-// glance. Hover a seat for what it is; click it to open its page.
+// glance. Labels follow the usual monitoring terms (Healthy / Warning / Critical, as in Nagios, SCOM and Azure).
+// Hover a seat for what it is; click it to open its page.
 import * as S from './store.js';
 import { h } from './util.js';
 
@@ -51,7 +52,7 @@ export function seats() {
       const hit = issues.filter((i) => !used.has(i) && match(i));
       hit.forEach((i) => used.add(i));
       const sev = worst(hit);
-      out.push({ color: COLOR[sev], label: hit.length ? `${label}: ${hit[0].text}` : `${label}: OK`, page: pg });
+      out.push({ color: COLOR[sev], label: hit.length ? `${label}: ${hit[0].text}` : `${label}: Healthy`, page: pg });
     }
     issues.filter((i) => !used.has(i)).forEach((i) => out.push({ color: COLOR[i.sev], label: i.text, page: pg }));
   });
@@ -97,7 +98,7 @@ export function seatMap({ width = 340 } = {}) {
   svg.setAttribute('viewBox', `0 0 ${width} ${hgt}`); svg.setAttribute('width', width); svg.setAttribute('height', hgt);
   svg.setAttribute('role', 'img');
   const n3 = { green: 0, yellow: 0, red: 0 }; list.forEach((s) => n3[s.color]++);
-  svg.setAttribute('aria-label', `Health: ${n3.green} good, ${n3.yellow} warnings, ${n3.red} problems`);
+  svg.setAttribute('aria-label', `Health: ${n3.green} healthy, ${n3.yellow} warning, ${n3.red} critical`);
   pts.forEach((p, i) => {
     const s = list[i];
     const c = document.createElementNS(ns, 'circle');
@@ -114,8 +115,8 @@ export function seatMap({ width = 340 } = {}) {
   mid.textContent = `${n3.green}/${n}`;
   svg.append(mid);
   wrap.append(svg, h('div', { class: 'seat-legend' },
-    h('span', null, h('i', { class: 'seat-key green' }), `${n3.green} good`),
-    h('span', null, h('i', { class: 'seat-key yellow' }), `${n3.yellow} warning${n3.yellow === 1 ? '' : 's'}`),
-    h('span', null, h('i', { class: 'seat-key red' }), `${n3.red} problem${n3.red === 1 ? '' : 's'}`)));
+    h('span', null, h('i', { class: 'seat-key green' }), `${n3.green} Healthy`),
+    h('span', null, h('i', { class: 'seat-key yellow' }), `${n3.yellow} Warning`),
+    h('span', null, h('i', { class: 'seat-key red' }), `${n3.red} Critical`)));
   return wrap;
 }
