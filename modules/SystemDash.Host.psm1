@@ -32,6 +32,8 @@ $script:SettingsFile = ''
 $script:Settings = $null
 $script:Visible = $false
 $script:PageLive = $false
+$script:PageSensors = $false
+$script:SensorAlerts = @{ critical = 0; warning = 0 }
 $script:NextAuto = [datetime]::MaxValue
 $script:SyncKeys = $null
 $script:SyncTotal = 1
@@ -74,7 +76,8 @@ $script:Limits = @{
 }
 
 function New-DefaultSettings {
-    return [ordered]@{ theme = 'system'; updateCheck = $true; liveOn = $true; liveSeconds = 2; autoRun = $false; autoAck = $false; autoRunMinutes = 60 }
+    # sensorLayout: the Sensors page's widget and limits per HWiNFO sensor ("<device>|<label>" -> { w; warn; crit })
+    return [ordered]@{ theme = 'system'; updateCheck = $true; liveOn = $true; liveSeconds = 2; autoRun = $false; autoAck = $false; autoRunMinutes = 60; sensorLayout = $null }
 }
 
 # ---------------------------------------------------------------- page messages
@@ -102,7 +105,7 @@ function Read-Settings {
     return $s
 }
 function Save-Settings {
-    try { [IO.File]::WriteAllText($script:SettingsFile, (ConvertTo-Json -InputObject $script:Settings -Compress)) } catch { }
+    try { [IO.File]::WriteAllText($script:SettingsFile, (ConvertTo-Json -InputObject $script:Settings -Compress -Depth 6)) } catch { }
 }
 function Limit-Number { param($Value, [int]$Min, [int]$Max, [int]$Default) $n = $Default; try { $n = [int]$Value } catch { }; return [Math]::Max($Min, [Math]::Min($Max, $n)) }
 
@@ -199,6 +202,8 @@ $script:WorkerScript = {
 
 # ---------------------------------------------------------------- sampler runspace: live counters
 $script:SamplerScript = {
+    # Light live values, one reading per interval, only while LiveOn (tab visible, page wants them, setting on, not
+    # paused): Windows' counters for the live pages (WantCounters) and HWiNFO's sensors for the Sensors page (WantSensors).
     param($Shared, $Out, $ChecksCode)
     . ([scriptblock]::Create($ChecksCode))
     $tick = 0
@@ -206,16 +211,25 @@ $script:SamplerScript = {
         if ($Shared.LiveOn -and -not $Shared.Halted) {
             $t0 = Get-Date
             try {
-                $s = Get-SdLiveSample -WithGpu (($tick % 2) -eq 0)
-                $tick++
-                if ($Shared.LiveOn -and -not $Shared.Halted) {
-                    $json = '{"event":"live","data":' + (ConvertTo-Json -InputObject $s -Compress -Depth 4) + '}'
-                    $Shared.Samples++
-                    $Out.Enqueue($json)
+                if ($Shared.WantCounters) {
+                    $s = Get-SdLiveSample -WithGpu (($tick % 2) -eq 0)
+                    if ($Shared.LiveOn -and -not $Shared.Halted) {
+                        $Shared.Samples++
+                        $Out.Enqueue('{"event":"live","data":' + (ConvertTo-Json -InputObject $s -Compress -Depth 4) + '}')
+                    }
                 }
+                if ($Shared.WantSensors) {
+                    $h = Get-SdHwinfo -WithNames ((($tick % 15) -eq 0) -or -not $Shared.SensorNamesSent)
+                    if ($Shared.LiveOn -and -not $Shared.Halted) {
+                        $Shared.Samples++
+                        if ($h.names) { $Shared.SensorNamesSent = $true }
+                        $Out.Enqueue('{"event":"sensors","data":' + (ConvertTo-Json -InputObject $h -Compress -Depth 5) + '}')
+                    }
+                }
+                $tick++
             } catch { }
             $wait = [Math]::Max(200, [int]$Shared.LiveMs - [int]((Get-Date) - $t0).TotalMilliseconds)
-        } else { $wait = 300 }
+        } else { $wait = 300; $Shared.SensorNamesSent = $false }
         $until = (Get-Date).AddMilliseconds($wait)
         while (-not $Shared.Quit -and (Get-Date) -lt $until -and ($Shared.LiveOn -and -not $Shared.Halted)) { Start-Sleep -Milliseconds 100 }
         if (-not ($Shared.LiveOn -and -not $Shared.Halted)) { Start-Sleep -Milliseconds 300 }
@@ -246,7 +260,9 @@ function Start-SamplerRunspace {
 function Update-Live {
     <# Live counters run only while: tab visible, the open page shows them, the setting is on, traffic not paused. #>
     if (-not $script:Shared) { return }
-    $on = $script:Visible -and $script:PageLive -and $script:Settings.liveOn -and -not $script:Shared.Halted
+    $on = $script:Visible -and ($script:PageLive -or $script:PageSensors) -and $script:Settings.liveOn -and -not $script:Shared.Halted
+    $script:Shared.WantCounters = [bool]$script:PageLive
+    $script:Shared.WantSensors = [bool]$script:PageSensors
     $script:Shared.LiveMs = 1000 * [int]$script:Settings.liveSeconds
     $script:Shared.LiveOn = [bool]$on
     if ($on) { Start-SamplerRunspace }
@@ -259,6 +275,8 @@ function Clear-Queue {
 function Get-IssueTotals {
     $t = @{ critical = 0; warning = 0; info = 0 }
     foreach ($k in @($script:Shared.Issues.Keys)) { $v = $script:Shared.Issues[$k]; foreach ($s in @('critical', 'warning', 'info')) { try { $t[$s] += [int]$v.$s } catch { } } }
+    # sensors past their limits, as the Sensors page last reported them (this session only)
+    $t.critical += [int]$script:SensorAlerts.critical; $t.warning += [int]$script:SensorAlerts.warning
     return $t
 }
 function Get-Snapshot {
@@ -445,7 +463,7 @@ function Initialize-Dash {
     $script:Limits.userAgent = 'SystemDash/' + $script:Version
     $script:Shared = [hashtable]::Synchronized(@{
         Quit = $false; Halted = $false; Gen = 0; Requests = 0; Bytes = [long]0; Errors = 0; Samples = 0; LastError = $null; Current = $null
-        LiveOn = $false; LiveMs = 2000
+        LiveOn = $false; LiveMs = 2000; WantCounters = $false; WantSensors = $false; SensorNamesSent = $false
         Pending = [hashtable]::Synchronized(@{}); Skip = [hashtable]::Synchronized(@{}); ByHost = [hashtable]::Synchronized(@{}); ByKind = [hashtable]::Synchronized(@{})
         Issues = [hashtable]::Synchronized(@{})
         Last = [System.Collections.ArrayList]::Synchronized((New-Object System.Collections.ArrayList)); Started = Get-Date
@@ -546,6 +564,8 @@ function Invoke-DashCommand {
             'live.want' {
                 # the open page shows live counters (overview, CPU, memory, storage, network, graphics)
                 $script:PageLive = [bool]$a.on
+                $script:PageSensors = [bool]$a.sensors       # the Sensors page is open: read HWiNFO too
+                if ($script:PageSensors) { $script:Shared.SensorNamesSent = $false }
                 Update-Live
                 Reply $id 'true'
             }
@@ -562,6 +582,19 @@ function Invoke-DashCommand {
                     'liveSeconds' { $s.liveSeconds = Limit-Number $a.value 1 10 2 }
                     'updateCheck' { $s.updateCheck = [bool]$a.value }
                     'theme' { if (@('system', 'light', 'dark') -contains [string]$a.value) { $s.theme = [string]$a.value } }
+                    'sensorLayout' {
+                        # { "<device>|<label>": { w, warn, crit } }, checked: known widgets, numbers or nothing, at most 600
+                        $kinds = @('dial', 'ring', 'graph', 'bar', 'number', 'coremap', 'alert', 'hidden')
+                        $clean = [ordered]@{}
+                        foreach ($pr in @($a.value.PSObject.Properties | Select-Object -First 600)) {
+                            $v = $pr.Value; $w = [string]$v.w
+                            if ($pr.Name.Length -gt 300 -or $kinds -notcontains $w) { continue }
+                            $e = [ordered]@{ w = $w }
+                            foreach ($n in @('warn', 'crit')) { if ($null -ne $v.$n -and [string]$v.$n -ne '') { try { $e[$n] = [double]$v.$n } catch { } } }
+                            $clean[$pr.Name] = $e
+                        }
+                        $s.sensorLayout = $clean
+                    }
                     default { ReplyError $id 'unknown setting'; return }
                 }
                 Save-Settings
@@ -658,6 +691,11 @@ function Invoke-DashCommand {
                 $script:Shared.ByHost[$hs].requests++
                 [void]$script:Shared.Last.Insert(0, @{ at = (Get-Date).ToString('o'); key = ('{0}: {1}' -f [string]$a.action, $plan.name); host = $hs; bytes = 0; ms = 0; ok = $true })
                 Reply $id (ConvertTo-Json @{ started = $true; name = $plan.name } -Compress)
+            }
+            'sensors.alerts' {
+                # {critical, warning}: sensors past their limits right now, from the Sensors page, for the launcher badge
+                $script:SensorAlerts = @{ critical = [Math]::Max(0, [Math]::Min(99, [int]$a.critical)); warning = [Math]::Max(0, [Math]::Min(99, [int]$a.warning)) }
+                Reply $id 'true'
             }
             'traffic.stop' {
                 Stop-DashTraffic

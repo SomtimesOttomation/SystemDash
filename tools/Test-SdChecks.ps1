@@ -16,7 +16,8 @@ param(
     [switch]$Detail,
     [switch]$Live,
     [string]$OutFile,
-    [switch]$Online       # also run the online check (software updates: WinGet asks Microsoft's catalog)
+    [switch]$Online,      # also run the online check (software updates: WinGet asks Microsoft's catalog)
+    [switch]$Sensors      # read HWiNFO's shared sensors twice and print them
 )
 $ErrorActionPreference = 'Continue'
 $root = Split-Path $PSScriptRoot
@@ -75,6 +76,15 @@ if ($Live) {
         Write-Host ('  {0} ms  CPU {1}%  perf {2}%  mem {3:N1}/{4:N1} GB  disk R {5:N0} W {6:N0} B/s  net rx {7:N0} tx {8:N0} B/s  GPU {9}%' -f $sw.ElapsedMilliseconds, $s.cpu, $s.perfPct, ($s.memUsed / 1GB), ($s.memTotal / 1GB), $s.diskR, $s.diskW, $s.netRx, $s.netTx, $s.gpu)
         Start-Sleep -Seconds 2
     }
+}
+if ($Sensors) {
+    Write-Host 'HWiNFO sensors:' -ForegroundColor Cyan
+    $sw = [Diagnostics.Stopwatch]::StartNew()
+    $h = Get-SdHwinfo -WithNames $true
+    Write-Host ('  source: {0}  count: {1}  {2} ms  {3}' -f $(if ($h.source) { $h.source } else { 'none' }), $h.count, $sw.ElapsedMilliseconds, $h.error)
+    for ($i = 0; $i -lt [Math]::Min(40, @($h.names).Count); $i++) { $n = $h.names[$i]; Write-Host ('  [{0}] {1} | {2} = {3} {4}' -f $n.kind, $n.dev, $n.label, $h.v[$i], $n.unit) }
+    $sw.Restart(); $h2 = Get-SdHwinfo -WithNames $false
+    Write-Host ('  second reading without names: {0} ms' -f $sw.ElapsedMilliseconds)
 }
 if ($OutFile) {
     ConvertTo-Json -InputObject $all -Depth 8 | Set-Content -Path $OutFile -Encoding UTF8

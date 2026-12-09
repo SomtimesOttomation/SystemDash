@@ -48,7 +48,7 @@ export function issueList(issues, { link = false } = {}) {
         i.link ? h('a', { class: 'issue-ext', href: i.link, onclick: (e) => { e.preventDefault(); e.stopPropagation(); bridge.request('open.url', { url: i.link }).catch(() => {}); } }, `${i.linkText || 'Details'} \u2197`) : null,
         // a service or device problem: the app it belongs to, with Repair / Uninstall (confirmed each time)
         i.ref ? ownerActions(i.ref) : null),
-      link && pg ? h('a', { class: 'issue-go', href: `#/p/${pg.id}` }, `${pg.short || pg.title} ›`) : null);
+      link && i.check === 'sensors' ? h('a', { class: 'issue-go', href: '#/sensors' }, 'Sensors \u203a') : link && pg ? h('a', { class: 'issue-go', href: `#/p/${pg.id}` }, `${pg.short || pg.title} \u203a`) : null);
   }));
 }
 

@@ -44,6 +44,10 @@ export const state = {
   update: { phase: 'idle', info: null, pct: 0, text: '', error: '', quiet: false, note: null },
   halted: false,
   hostError: '',
+  // HWiNFO sensors (Sensors page): names arrive now and then, values every reading; hist keeps 120 readings per sensor
+  sensors: { source: '', error: '', names: [], v: [], sig: '', at: 0, hist: new Map() },
+  sensorIssues: [],         // sensors past their limits (from views/sensors.js), shown with the other issues
+  sensorSeats: [],          // sensors with limits, for the seat map
 };
 
 // ---- requests and the failed-request rule (NBADash's) -----------------------------------------------------
@@ -97,11 +101,13 @@ export const checkTitle = (id) => state.checksList.find((c) => c.id === id)?.tit
 export function allIssues() {
   const out = [];
   state.results.forEach((r) => (r.issues || []).forEach((i) => out.push({ ...i, check: r.id })));
+  state.sensorIssues.forEach((i) => out.push(i));
   return out.sort((a, b) => sevRank(a.sev) - sevRank(b.sev));
 }
 export function issueCounts(ids) {
   const n = { critical: 0, warning: 0, info: 0 };
   state.results.forEach((r) => { if (!ids || ids.includes(r.id)) (r.issues || []).forEach((i) => { if (i.sev in n) n[i.sev]++; }); });
+  if (!ids) state.sensorIssues.forEach((i) => { if (i.sev in n) n[i.sev]++; });
   return n;
 }
 // When the newest of these checks ran (ms), or 0.
@@ -137,11 +143,26 @@ function onLive(d) {
   if (state.liveHist.length > 90) state.liveHist.shift();
   notify('livedata');
 }
-// The open page shows live counters (or not): the backend only reads them while true.
-export function setLiveWanted(on) {
-  state.liveOn = !!on;
+// The open page shows live counters and/or sensors (or not): the backend only reads them while asked.
+export function setLiveWanted(on, sensors = false) {
+  state.liveOn = !!on || !!sensors;
   if (!on) { state.liveHist = []; state.liveNow = null; }
-  bridge.request('live.want', { on: !!on }).catch(() => {});
+  state.sensorsOn = !!sensors;
+  bridge.request('live.want', { on: !!on, sensors: !!sensors }).catch(() => {});
+}
+let sensorHook = null;
+export const onSensorReading = (fn) => { sensorHook = fn; };
+function onSensors(d) {
+  const s = state.sensors;
+  s.source = d.source || ''; s.error = d.error || ''; s.at = Date.now();
+  if (Array.isArray(d.names)) { s.names = d.names; s.sig = d.sig; }
+  const v = Array.isArray(d.v) ? d.v : [];
+  // the sensor list changed (HWiNFO restarted, sensors added): ask for the names again
+  if (d.sig && s.sig && d.sig !== s.sig && !d.names) { bridge.request('live.want', { on: false, sensors: true }).catch(() => {}); return; }
+  s.v = v;
+  s.names.forEach((n, i) => { if (v[i] == null) return; let a = s.hist.get(n.k); if (!a) { a = []; s.hist.set(n.k, a); } a.push(v[i]); if (a.length > 120) a.shift(); });
+  if (sensorHook) sensorHook();
+  notify('sensors');
 }
 
 // ---- runs (the sync) ------------------------------------------------------------------------------------------
@@ -263,6 +284,7 @@ export async function init() {
   bridge.on('traffic', (d) => { state.halted = !!(d && d.stopped); if (state.halted) state.liveNow = null; notify('traffic', 'livedata'); });
   bridge.on('data', onData);
   bridge.on('live', onLive);
+  bridge.on('sensors', onSensors);
   bridge.on('sync', onSync);
   bridge.on('update', onUpdate);
 

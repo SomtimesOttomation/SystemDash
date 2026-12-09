@@ -74,6 +74,7 @@ const DEFS = {
   wingetterms: D('WinGet terms', 'WinGet asks once to accept Microsoft\'s source terms', 'SystemDash never accepts terms for you. Run "winget list" in a terminal once and accept them yourself.'),
   kev: D('Known exploited (CISA)', 'Out-of-date app + a recent entry for it in CISA\'s Known Exploited Vulnerabilities list', 'CISA lists vulnerabilities attackers are using right now. A match means: update this app first. It is matched by maker and product name, so treat it as possible exposure, not proof.', 'The list is downloaded at most once a day, only when you press Check for updates.'),
   patchtuesday: D('This month\'s security update', 'Patch Tuesday = second Tuesday of the month; a cumulative update should be installed within a week of it', 'Microsoft ships Windows security fixes on Patch Tuesday. Missing it leaves known holes open.'),
+  hwinfo: D('HWiNFO sensors', 'Read from HWiNFO\'s shared memory, else its Gadget values', 'Only while the Sensors page is open, at the live interval. HWiNFO must be running and sharing.'),
   appsize: D('App size', 'The size the installer recorded', 'Often missing or out of date; not a measurement.'),
 };
 

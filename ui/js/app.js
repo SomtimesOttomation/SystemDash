@@ -6,6 +6,7 @@ import { h, ago } from './util.js';
 import { initSearch } from './views/psearch.js';
 import * as home from './views/home.js';
 import * as detail from './views/detail.js';
+import * as sensors from './views/sensors.js';
 import { openSettings } from './views/settings.js';
 import { openTraffic } from './views/traffic.js';
 import { openUpdate } from './views/update.js';
@@ -25,8 +26,9 @@ function route() {
   const hash = location.hash.replace(/^#\/?/, '');
   const [name, arg] = hash.split('/');
   const isPage = name === 'p' && S.page(decodeURIComponent(arg || ''));
-  const mod = isPage ? detail : home;
-  const routeName = isPage ? decodeURIComponent(arg) : 'home';
+  const isSensors = name === 'sensors';
+  const mod = isSensors ? sensors : isPage ? detail : home;
+  const routeName = isSensors ? 'sensors' : isPage ? decodeURIComponent(arg) : 'home';
   document.querySelectorAll('#nav a, #btn-home').forEach((a) => a.classList.toggle('active', a.dataset.route === routeName));
   current?.cleanup?.();
   view.replaceChildren();
@@ -34,10 +36,10 @@ function route() {
   const ctx = { el: view, arg: isPage ? decodeURIComponent(arg) : '' };
   current = { mod, ctx, cleanup: mod.mount(ctx), page: routeName };
   // live counters: only the overview and pages that show them ask for them
-  S.setLiveWanted(isPage ? !!S.page(ctx.arg)?.live : true);
+  S.setLiveWanted(isSensors ? false : isPage ? !!S.page(ctx.arg)?.live : true, isSensors);
   window.scrollTo(0, 0);
 }
-const openChecks = () => (current?.page && current.page !== 'home' ? S.page(current.page)?.checks : null);
+const openChecks = () => (current?.page && current.page !== 'home' ? S.page(current.page)?.checks || [] : null);
 
 function themeIcon() {
   const t = S.state.settings.theme;
@@ -135,9 +137,14 @@ function versionChip() {
 // Refresh (F5): the open page's checks again; on the overview, every check. Spins while the run lasts.
 $('#btn-refresh').addEventListener('click', async () => {
   if (S.state.sync.running) return;
-  try { await S.refresh(openChecks()); } catch (e) { toast(e.message); }
+  const ids = openChecks();
+  if (ids && !ids.length) return;            // the Sensors page refreshes itself
+  try { await S.refresh(ids); } catch (e) { toast(e.message); }
 });
 document.addEventListener('keydown', (e) => { if (e.key === 'F5') { e.preventDefault(); $('#btn-refresh').click(); } });
+
+// Sensors: limits are checked on every reading (badge, seat map, issue list)
+S.onSensorReading(() => sensors.reportAlerts());
 
 // Search: views/psearch.js (NBADash's: ghost completion, "/" to focus, Esc to clear).
 initSearch();
