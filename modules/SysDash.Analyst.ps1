@@ -34,11 +34,7 @@ function Initialize-AnalystHost {
     $script:AnalystQueue = New-Object 'System.Collections.Concurrent.BlockingCollection[object]'
 }
 
-function Get-AnalystPaths {
-    return @{ Dir = $script:AnalystDir; KeyFile = $script:AnalystKeyFile; SessionDir = $script:AnalystSessionDir; PlanDir = (Join-Path $script:AnalystDir 'plans')
-        DraftDir = (Join-Path $script:AnalystDir 'drafts'); ApprovedDir = (Join-Path $script:AnalystDir 'playbooks'); RecordDir = (Join-Path $script:AnalystDir 'records')
-        Quarantine = (Join-Path $script:AnalystDir 'quarantine'); ApprovedIndex = (Join-Path (Join-Path $env:APPDATA 'SystemDash') 'approved-playbooks.json'); Root = $script:Root }
-}
+function Get-AnalystPaths { return (Get-RemPaths) }
 
 function Get-AnalystKeyHint {
     if (-not (Test-Path -LiteralPath $script:AnalystKeyFile)) { return '' }

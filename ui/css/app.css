@@ -795,3 +795,13 @@ pre.cmd { white-space: pre-wrap; overflow-wrap: anywhere; background: var(--surf
 .issue-ai { margin-left: 8px; padding: 1px 9px; border-radius: 999px; border: 1px solid color-mix(in srgb, var(--accent2) 40%, var(--line)); background: color-mix(in srgb, var(--accent2) 8%, var(--surface)); color: var(--accent2); font-size: 12px; font-weight: 600; cursor: pointer; }
 .issue-ai:hover { background: color-mix(in srgb, var(--accent2) 16%, var(--surface)); }
 [data-glass] .an-find, [data-glass] .an-rb, [data-glass] .an-plan, [data-glass] .an-rec, [data-glass] .an-draft { background: color-mix(in srgb, var(--surface) calc(var(--frost, .6) * 100%), transparent); }
+.an-btns { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 8px; }
+.an-proof { margin-top: 8px; font-size: 13px; }
+.an-log { margin: 8px 0 0 18px; font-size: 12px; display: flex; flex-direction: column; gap: 2px; }
+.an-code-t { font-size: 12px; color: var(--muted); margin-top: 8px; }
+.an-code { margin: 4px 0 0; padding: 8px 10px; border-radius: 8px; background: var(--surface2); font-size: 12px; overflow-x: auto; max-height: 260px; white-space: pre; }
+.an-lib { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 8px; font-size: 14px; }
+.an-param { margin-right: 6px; font-size: 12px; padding: 1px 6px; border-radius: 6px; background: var(--surface2); }
+.an-err { color: var(--crit); margin: 6px 0 0; }
+.an-recbody { margin-top: 4px; }
+.an-plan .an-recbody { border-top: 1px dashed var(--line); margin-top: 8px; padding-top: 4px; }

@@ -72,6 +72,51 @@ export async function analystRequest(cmd, a, emit, host) {
     }
     default: break;
   }
-  if (globalThis.__mockRemediation) return globalThis.__mockRemediation(cmd, a, emit, host);
-  throw new Error(`unknown command: ${cmd}`);
+  return remediationRequest(cmd, a, emit, host);
+}
+
+// ---- remediation (plans, records, playbooks) ----
+const records = [];
+const drafts = [{ id: 'onedrive-startup-off', title: 'Stop OneDrive starting with Windows', description: 'Disables the OneDrive startup entry for this user (HKCU Run, StartupApproved).', risk: 'low', reason: 'OneDrive starts with Windows but is never signed in.', checks: ['startup'], params: {},
+  test: "$b = (Get-ItemProperty 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run' -Name OneDrive -ErrorAction SilentlyContinue).OneDrive\n@{ present = -not ($b -and ($b[0] -band 1)); evidence = 'OneDrive startup: ' + $(if ($b -and ($b[0] -band 1)) { 'disabled' } else { 'enabled' }) }",
+  apply: "# same as the built-in startup-disable, for OneDrive only\n...", rollback: "...", lint: { blocked: [], warnings: [] } }];
+const playbooks = [
+  { id: 'gamebar-capture-off', title: 'Turn off Game Bar background capture', description: 'Stops the DCOM 10029 / 10010 timeouts from AppCaptureShell and BcastDVRUserService.', risk: 'low', undo: true, source: 'built-in', ok: true },
+  { id: 'startup-disable', title: 'Stop an app starting with Windows', description: 'Disables one of this user\u2019s startup items the same way Task Manager does.', risk: 'low', undo: true, source: 'built-in', ok: true },
+  { id: 'temp-cleanup', title: 'Clear old temporary files', description: 'Moves old %TEMP% files into a quarantine that is emptied after 7 days.', risk: 'low', undo: true, source: 'built-in', ok: true },
+  { id: 'explorer-restart', title: 'Restart Windows Explorer', description: 'Restarts the taskbar, Start menu and desktop.', risk: 'low', undo: false, source: 'built-in', ok: true }];
+let busy = false;
+function remediationRequest(cmd, a, emit, host) {
+  switch (cmd) {
+    case 'remediation.list': return { plans: [...plans.values()], records, drafts, playbooks, busy, available: true };
+    case 'remediation.dismiss': { const p = plans.get(a.planId); p.status = 'dismissed'; return p; }
+    case 'remediation.apply': {
+      if (!a.confirmed) throw new Error('Confirm the plan first.');
+      if (host.halted) throw new Error('SystemDash is paused. Resume first.');
+      const p = plans.get(a.planId); p.status = 'approved'; busy = true;
+      const t0 = new Date();
+      const r = { id: `r${t0.toISOString().replace(/\D/g, '').slice(0, 14)}a1b2`, plan: p.id, session: p.session, finding: p.finding, why: p.why, expected: p.expected, playbook: p.playbook, playbookTitle: p.playbookTitle,
+        playbookHash: '3f9c2a7be1d04c55a8e1', params: p.params, status: 'applying', started: t0.toISOString(), applied: null, before: null, after: null, checks: [], changed: '', undo: true, watchUntil: null, verifications: [], rollback: null, error: '', log: [] };
+      records.unshift(r);
+      setTimeout(() => emit('remediation', { type: 'record', record: r }), 100);
+      setTimeout(() => {
+        Object.assign(r, { status: 'remediated', applied: t0.toISOString(), watchUntil: new Date(t0.getTime() + 864e5).toISOString(),
+          before: { at: t0.toISOString(), present: true, evidence: 'AppCaptureEnabled = 1; GameDVR_Enabled = not set (on); Game Bar DCOM timeouts since 2026-12-10 21:00: 14' },
+          changed: 'AppCaptureEnabled 1 -> 0; GameDVR_Enabled (not set) -> 0',
+          after: { at: new Date().toISOString(), present: false, evidence: 'AppCaptureEnabled = 0; GameDVR_Enabled = 0; Game Bar DCOM timeouts since applying: 0' },
+          checks: [{ id: 'events', before: { critical: 0, warning: 2 }, after: { critical: 0, warning: 1 } }],
+          log: [{ at: t0.toISOString(), text: 'Before: AppCaptureEnabled = 1 ...' }, { at: t0.toISOString(), text: 'Changed: AppCaptureEnabled 1 -> 0; GameDVR_Enabled (not set) -> 0' }, { at: new Date().toISOString(), text: 'Re-ran the events check' }] });
+        p.status = 'applied'; p.record = r.id; busy = false;
+        emit('remediation', { type: 'record', record: r }); emit('remediation', { type: 'plan', plan: p });
+      }, 1500);
+      return { started: true };
+    }
+    case 'remediation.verify': { const r = records.find((x) => x.id === a.recordId); r.verifications.push({ at: new Date().toISOString(), present: false, evidence: 'Game Bar DCOM timeouts since applying: 0' }); setTimeout(() => emit('remediation', { type: 'record', record: r }), 300); return true; }
+    case 'remediation.rollback': { const r = records.find((x) => x.id === a.recordId); setTimeout(() => { r.status = 'rolled-back'; r.rollback = { at: new Date().toISOString(), restored: 'AppCaptureEnabled back to 1; GameDVR_Enabled back to not set', by: 'you' }; emit('remediation', { type: 'record', record: r }); }, 500); return true; }
+    case 'remediation.rollbackAll': { let ok = 0; records.forEach((r) => { if (r.undo && ['remediated', 'verified', 'recurred', 'did-not-stick'].includes(r.status)) { r.status = 'rolled-back'; r.rollback = { at: new Date().toISOString(), restored: 'Restored', by: 'Roll back all' }; ok++; } }); setTimeout(() => emit('remediation', { type: 'rollbackAll', ok, failed: 0 }), 400); return true; }
+    case 'playbook.approve': { if (!a.confirmed) throw new Error('Confirm that you reviewed the scripts first.'); const i = drafts.findIndex((d) => d.id === a.id); const d = drafts.splice(i, 1)[0]; playbooks.push({ ...d, undo: true, source: 'approved', ok: true }); return true; }
+    case 'playbook.reject': { const i = drafts.findIndex((d) => d.id === a.id); if (i >= 0) drafts.splice(i, 1); return true; }
+    case 'playbook.remove': { const i = playbooks.findIndex((d) => d.id === a.id); if (i >= 0) playbooks.splice(i, 1); return true; }
+    default: throw new Error(`unknown command: ${cmd}`);
+  }
 }

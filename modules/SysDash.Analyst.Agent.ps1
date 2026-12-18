@@ -240,24 +240,6 @@ function Get-SdOverviewText {
     $head = 'Last diagnostics run: ' + $(if ($last) { $last.ToLocalTime().ToString('yyyy-MM-dd HH:mm') } else { 'never' }) + '. Now: ' + (Get-Date).ToString('yyyy-MM-dd HH:mm') + "`n"
     return (Limit-SdText (Protect-SdText ($head + ($lines -join "`n"))) 9000)
 }
-function Invoke-SdRecheck {
-    <# Runs one check (the same way the worker does), saves it and updates the page. #>
-    param($Ctx, [string]$Id)
-    if ($Ctx.CheckIds -notcontains $Id) { throw "Unknown check: $Id" }
-    $fn = 'Get-SdCheck' + $Id.Substring(0, 1).ToUpper() + $Id.Substring(1)
-    $res = & $fn -Limits $Ctx.Limits
-    $res.ms = 0; $res.at = [datetime]::UtcNow.ToString('o')
-    $text = ConvertTo-Json -InputObject $res -Depth 8 -Compress
-    $utf8 = New-Object Text.UTF8Encoding($false)
-    [IO.File]::WriteAllText((Join-Path $Ctx.CacheDir "check-$Id.json"), $text, $utf8)
-    $n = @{ critical = 0; warning = 0; info = 0 }
-    foreach ($i in @($res.issues)) { if ($n.ContainsKey([string]$i.sev)) { $n[[string]$i.sev]++ } }
-    $Ctx.Shared.Issues[$Id] = $n
-    $sum = @{}; foreach ($k in @($Ctx.Shared.Issues.Keys)) { $sum[$k] = $Ctx.Shared.Issues[$k] }
-    try { [IO.File]::WriteAllText((Join-Path $Ctx.CacheDir 'issues.json'), (ConvertTo-Json -InputObject $sum -Compress -Depth 4), $utf8) } catch { }
-    $Ctx.Out.Enqueue(('{{"event":"data","data":{{"key":"check:{0}","ok":true,"cached":false,"at":"{1}","body":' -f $Id, $res.at) + $text + '}}')
-    return ($text | ConvertFrom-Json)
-}
 function ConvertTo-SdHash {
     param($Obj)
     $h = @{}

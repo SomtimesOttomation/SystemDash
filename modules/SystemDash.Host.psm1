@@ -75,6 +75,12 @@ $script:Limits = @{
     eventDays = 7; eventMax = 300; eventRepeat = 20; wingetTimeoutSec = 180; kevDays = 120; kevMaxAgeHours = 20; patchGraceDays = 7; cacheDir = ''; userAgent = 'SystemDash'
 }
 
+# Remediation (not AI): the playbook library and the engine that applies approved plans, verifies and rolls back.
+# Loaded whatever the Analyst's state, so changes it made can always be checked and undone.
+$script:PlaybooksLoaded = $false
+if (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'SysDash.Playbooks.ps1')) { . (Join-Path $PSScriptRoot 'SysDash.Playbooks.ps1'); $script:PlaybooksLoaded = $true }
+$script:Tasks = New-Object System.Collections.ArrayList
+
 # Analyst (the opt-in AI agent) lives in its own files and loads only when they exist and the kill switch file is
 # absent. Without them, SystemDash is the plain dashboard of v0.4.0: nothing below depends on the Analyst.
 $script:AnalystLoaded = $false
@@ -291,6 +297,154 @@ function Get-IssueTotals {
     $t.critical += [int]$script:SensorAlerts.critical; $t.warning += [int]$script:SensorAlerts.warning
     return $t
 }
+function Get-RemPaths {
+    $a = Join-Path (Join-Path $env:LOCALAPPDATA 'SystemDash') 'analyst'
+    return @{ Dir = $a; KeyFile = (Join-Path $a 'key.dat'); SessionDir = (Join-Path $a 'sessions'); PlanDir = (Join-Path $a 'plans'); DraftDir = (Join-Path $a 'drafts')
+        ApprovedDir = (Join-Path $a 'playbooks'); RecordDir = (Join-Path $a 'records'); Quarantine = (Join-Path $a 'quarantine')
+        ApprovedIndex = (Join-Path (Join-Path $env:APPDATA 'SystemDash') 'approved-playbooks.json'); Root = $script:Root }
+}
+
+# ---------------------------------------------------------------- remediation tasks: one short runspace each
+$script:TaskScript = {
+    param($Shared, $Out, $CacheDir, $ChecksCode, $PbCode, $Limits, $Paths, $Body, $Arg, $CheckIds)
+    . ([scriptblock]::Create($ChecksCode))
+    . ([scriptblock]::Create($PbCode))
+    $Ctx = @{ Shared = $Shared; Out = $Out; CacheDir = $CacheDir; Limits = $Limits; Paths = $Paths; CheckIds = $CheckIds }
+    try { & ([scriptblock]::Create($Body)) }
+    catch { $Out.Enqueue((ConvertTo-Json -InputObject @{ event = 'remediation'; data = @{ type = 'error'; text = [string]$_.Exception.Message } } -Compress -Depth 4)) }
+}
+function Start-RemTask {
+    param([string]$Name, [string]$Body, $Arg)
+    if (-not $script:PlaybooksLoaded) { throw 'Remediation is not part of this version.' }
+    $ps = [PowerShell]::Create()
+    $ps.Runspace = [RunspaceFactory]::CreateRunspace()
+    $ps.Runspace.Open()
+    $code = [IO.File]::ReadAllText((Join-Path $script:Root 'modules\SysDash.Playbooks.ps1'))
+    [void]$ps.AddScript($script:TaskScript).AddArgument($script:Shared).AddArgument($script:Out).AddArgument($script:CacheDir).AddArgument((Get-ChecksCode)).AddArgument($code).AddArgument($script:Limits).AddArgument((Get-RemPaths)).AddArgument($Body).AddArgument($Arg).AddArgument(@($script:Checks.Keys))
+    [void]$script:Tasks.Add(@{ Name = $Name; Ps = $ps; H = $ps.BeginInvoke(); Started = Get-Date })
+}
+function Test-RemBusy { return [bool](@($script:Tasks | Where-Object { $_.Name -ne 'verify' }).Count) }
+function Update-RemTasks {
+    foreach ($t in @($script:Tasks)) {
+        if ($t.H.IsCompleted) { try { [void]$t.Ps.EndInvoke($t.H) } catch { }; try { $t.Ps.Runspace.Dispose(); $t.Ps.Dispose() } catch { }; $script:Tasks.Remove($t) }
+    }
+}
+function Read-RemDir {
+    param([string]$Dir, [int]$Max = 30)
+    if (-not (Test-Path -LiteralPath $Dir)) { return @() }
+    $list = New-Object System.Collections.ArrayList
+    foreach ($f in @(Get-ChildItem -LiteralPath $Dir -Filter '*.json' | Sort-Object LastWriteTime -Descending | Select-Object -First $Max)) {
+        try { [void]$list.Add(([IO.File]::ReadAllText($f.FullName) | ConvertFrom-Json)) } catch { }
+    }
+    return $list.ToArray()
+}
+function Start-DueVerifications {
+    <# Remediations whose watch window has passed get checked once more (local only, after a diagnostics run). #>
+    if (-not $script:PlaybooksLoaded -or $script:Shared.Halted -or @($script:Tasks).Count) { return }
+    $now = Get-Date
+    foreach ($r in @(Read-RemDir (Get-RemPaths).RecordDir 30)) {
+        if ([string]$r.status -eq 'remediated' -and $r.watchUntil -and $now -ge [datetime]$r.watchUntil) { Start-RemTask 'verify' 'Invoke-SdVerify $Ctx $Arg' @{ recordId = [string]$r.id }; return }
+    }
+}
+function Invoke-RemCommand {
+    <# remediation.* and playbook.*: approve and run plans, verify, roll back, review the library. Not AI. #>
+    param($Id, [string]$Cmd, $A)
+    $paths = Get-RemPaths
+    switch ($Cmd) {
+        'remediation.list' {
+            Update-RemTasks
+            $pbs = @()
+            if ($script:PlaybooksLoaded) { $pbs = @(Get-SdPlaybooks $paths -All | ForEach-Object { @{ id = $_.id; title = $_.title; description = $_.description; risk = $_.risk; undo = $_.undo; checks = @($_.checks); params = $_.params; steps = @($_.steps); source = $_.source; ok = $_.ok } }) }
+            Reply $Id (ConvertTo-Json -InputObject @{ plans = @(Read-RemDir $paths.PlanDir 40); records = @(Read-RemDir $paths.RecordDir 40); drafts = @(Read-RemDir $paths.DraftDir 20); playbooks = $pbs; busy = (Test-RemBusy); available = $script:PlaybooksLoaded } -Depth 10 -Compress)
+            return $true
+        }
+        'remediation.apply' {
+            if (-not $A.confirmed) { ReplyError $Id 'Confirm the plan first.'; return $true }
+            if ($script:Shared.Halted) { ReplyError $Id 'SystemDash is paused. Resume first.'; return $true }
+            Update-RemTasks
+            if (Test-RemBusy) { ReplyError $Id 'Another remediation is running. Wait for it to finish.'; return $true }
+            $pp = Join-Path $paths.PlanDir ([string]$A.planId + '.json')
+            if ([string]$A.planId -notmatch '^p[0-9a-f]{10}$' -or -not (Test-Path -LiteralPath $pp)) { ReplyError $Id 'Plan not found.'; return $true }
+            $plan = Read-SdJsonFile $pp
+            if ([string]$plan.status -ne 'pending' -and [string]$plan.status -ne 'failed') { ReplyError $Id ('This plan is already ' + $plan.status + '.'); return $true }
+            $h = Copy-SdOrdered $plan; $h.status = 'approved'; $h.approved = (Get-Date).ToString('o')
+            Write-SdJsonFile $pp $h
+            Start-RemTask 'apply' 'Invoke-SdRemediation $Ctx $Arg' @{ planId = [string]$A.planId }
+            [void]$script:Shared.Last.Insert(0, @{ at = (Get-Date).ToString('o'); key = 'Remediate: ' + [string]$plan.playbookTitle; host = 'this PC'; bytes = 0; ms = 0; ok = $true })
+            Reply $Id (ConvertTo-Json @{ started = $true } -Compress); return $true
+        }
+        'remediation.dismiss' {
+            $pp = Join-Path $paths.PlanDir ([string]$A.planId + '.json')
+            if ([string]$A.planId -notmatch '^p[0-9a-f]{10}$' -or -not (Test-Path -LiteralPath $pp)) { ReplyError $Id 'Plan not found.'; return $true }
+            $h = Copy-SdOrdered (Read-SdJsonFile $pp); if ([string]$h.status -eq 'pending') { $h.status = 'dismissed'; Write-SdJsonFile $pp $h }
+            Reply $Id (ConvertTo-Json -InputObject $h -Depth 8 -Compress); return $true
+        }
+        'remediation.verify' {
+            if ([string]$A.recordId -notmatch '^r\d{14}[0-9a-f]{4}$') { ReplyError $Id 'Record not found.'; return $true }
+            if ($script:Shared.Halted) { ReplyError $Id 'SystemDash is paused. Resume first.'; return $true }
+            Start-RemTask 'verify' 'Invoke-SdVerify $Ctx $Arg' @{ recordId = [string]$A.recordId }
+            Reply $Id 'true'; return $true
+        }
+        'remediation.rollback' {
+            if (-not $A.confirmed) { ReplyError $Id 'Confirm the rollback first.'; return $true }
+            if ([string]$A.recordId -notmatch '^r\d{14}[0-9a-f]{4}$') { ReplyError $Id 'Record not found.'; return $true }
+            Update-RemTasks
+            if (Test-RemBusy) { ReplyError $Id 'A remediation is running. Wait for it to finish.'; return $true }
+            Start-RemTask 'rollback' 'Invoke-SdRollback $Ctx $Arg | Out-Null' @{ recordId = [string]$A.recordId; by = 'you' }
+            Reply $Id 'true'; return $true
+        }
+        'remediation.rollbackAll' {
+            if (-not $A.confirmed) { ReplyError $Id 'Confirm first.'; return $true }
+            Update-RemTasks
+            if (Test-RemBusy) { ReplyError $Id 'A remediation is running. Wait for it to finish.'; return $true }
+            Start-RemTask 'rollback' 'Invoke-SdRollbackAll $Ctx $Arg' @{}
+            Reply $Id 'true'; return $true
+        }
+        'playbook.get' {
+            $pid_ = [string]$A.id
+            $d = $null
+            if ($pid_ -match '^[a-z0-9][a-z0-9-]{2,40}$') {
+                $dp = Join-Path $paths.DraftDir ($pid_ + '.json')
+                if ([string]$A.draft -and (Test-Path -LiteralPath $dp)) { $d = Read-SdJsonFile $dp }
+                else { $d = @(Get-SdPlaybooks $paths -All) | Where-Object { $_.id -eq $pid_ } | Select-Object -First 1 }
+            }
+            if (-not $d) { ReplyError $Id 'Playbook not found.'; return $true }
+            Reply $Id (ConvertTo-Json -InputObject $d -Depth 8 -Compress); return $true
+        }
+        'playbook.approve' {
+            if (-not $A.confirmed) { ReplyError $Id 'Confirm that you reviewed the scripts first.'; return $true }
+            $pid_ = [string]$A.id
+            $dp = Join-Path $paths.DraftDir ($pid_ + '.json')
+            if ($pid_ -notmatch '^[a-z0-9][a-z0-9-]{2,40}$' -or -not (Test-Path -LiteralPath $dp)) { ReplyError $Id 'Draft not found.'; return $true }
+            $d = Copy-SdOrdered (Read-SdJsonFile $dp)
+            $lint = Test-SdDraft $d
+            if (@($lint.blocked).Count) { ReplyError $Id ('This draft cannot be approved: ' + (@($lint.blocked) -join '; ')); return $true }
+            $d.Remove('lint'); $d.approved = (Get-Date).ToString('o')
+            Write-SdJsonFile (Join-Path $paths.ApprovedDir ($pid_ + '.json')) $d
+            $idx = Get-SdApprovedIndex $paths; $idx[$pid_] = Get-SdPlaybookHash $d
+            Write-SdJsonFile $paths.ApprovedIndex $idx
+            Remove-Item -LiteralPath $dp -Force
+            Reply $Id 'true'; return $true
+        }
+        'playbook.reject' {
+            $pid_ = [string]$A.id
+            $dp = Join-Path $paths.DraftDir ($pid_ + '.json')
+            if ($pid_ -match '^[a-z0-9][a-z0-9-]{2,40}$' -and (Test-Path -LiteralPath $dp)) { Remove-Item -LiteralPath $dp -Force }
+            Reply $Id 'true'; return $true
+        }
+        'playbook.remove' {
+            $pid_ = [string]$A.id
+            $ap = Join-Path $paths.ApprovedDir ($pid_ + '.json')
+            if ($pid_ -match '^[a-z0-9][a-z0-9-]{2,40}$' -and (Test-Path -LiteralPath $ap)) {
+                Remove-Item -LiteralPath $ap -Force
+                $idx = Get-SdApprovedIndex $paths; $idx.Remove($pid_); Write-SdJsonFile $paths.ApprovedIndex $idx
+            }
+            Reply $Id 'true'; return $true
+        }
+    }
+    return $false
+}
+
 function Get-AnalystState {
     <# What the page needs to know about the Analyst: loaded, or not (and whether the kill switch is on). #>
     if ($script:AnalystLoaded) { return (Get-AnalystSnapshot) }
@@ -731,7 +885,10 @@ function Invoke-DashCommand {
             }
             default {
                 $c = [string]$Message.cmd
-                if ($c -like 'analyst.*') {
+                if ($c -like 'remediation.*' -or $c -like 'playbook.*') {
+                    if (-not $script:PlaybooksLoaded) { ReplyError $id 'Remediation is not part of this version.' }
+                    elseif (-not (Invoke-RemCommand $id $c $a)) { ReplyError $id ('unknown command: ' + $c) }
+                } elseif ($c -like 'analyst.*') {
                     if ($script:AnalystLoaded) { if (-not (Invoke-AnalystCommand $id $c $a)) { ReplyError $id ('unknown command: ' + $c) } }
                     elseif ($c -eq 'analyst.status') { Reply $id (ConvertTo-PageJson (Get-AnalystState)) }
                     else { ReplyError $id 'Analyst is not loaded (disabled, or not part of this version).' }
@@ -753,6 +910,7 @@ function Receive-DashEvents {
     }
     $out = New-Object System.Collections.Generic.List[string]
     foreach ($u in @(Get-UpdateEvents)) { if ($u) { $out.Add($u) } }
+    if ($script:Tasks.Count) { Update-RemTasks }
     if ($script:SyncKeys) {
         $left = @($script:SyncKeys | Where-Object { $script:Shared.Pending.ContainsKey($_) }).Count
         $done = $script:SyncTotal - $left
@@ -764,6 +922,7 @@ function Receive-DashEvents {
             $sum = '{0} checks in {1} s - {2} critical, {3} warnings' -f $script:SyncTotal, $secs, $t.critical, $t.warning
             $out.Add((ConvertTo-PageJson @{ event = 'sync'; data = @{ running = $false; pct = 100; exitCode = 0; summary = $sum; lastRun = (Get-Date).ToString('o'); issues = $t } }))
             if ($script:AnalystLoaded) { Invoke-AnalystAfterRun }
+            Start-DueVerifications
         } else {
             $cur = [string]$script:Shared.Current
             $label = if ($cur -and $script:Checks.Contains($cur)) { $script:Checks[$cur].Title } else { 'Waiting' }
@@ -817,6 +976,9 @@ function Stop-DashTraffic {
 function Stop-Dash {
     <# Closing: stop both runspaces and release the host lock within 2 seconds. #>
     try { if ($script:AnalystLoaded) { Close-Analyst } } catch { }
+    # a remediation in progress is short and finishes on its own; never cut a change in half
+    foreach ($t in @($script:Tasks)) { try { if ($t.H.AsyncWaitHandle.WaitOne(300)) { $t.Ps.Runspace.Dispose(); $t.Ps.Dispose() } } catch { } }
+    $script:Tasks.Clear()
     try {
         if ($script:Shared) { $script:Shared.Quit = $true; $script:Shared.LiveOn = $false; $script:Shared.Gen++ }
         foreach ($pair in @(@($script:Worker, $script:WorkerHandle), @($script:Sampler, $script:SamplerHandle))) {
