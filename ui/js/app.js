@@ -7,6 +7,8 @@ import { initSearch } from './views/psearch.js';
 import * as home from './views/home.js';
 import * as detail from './views/detail.js';
 import * as sensors from './views/sensors.js';
+import * as analystView from './views/analyst.js';
+import * as AN from './analyst.js';
 import { openSettings } from './views/settings.js';
 import { openTraffic } from './views/traffic.js';
 import { openUpdate } from './views/update.js';
@@ -27,8 +29,9 @@ function route() {
   const [name, arg] = hash.split('/');
   const isPage = name === 'p' && S.page(decodeURIComponent(arg || ''));
   const isSensors = name === 'sensors';
-  const mod = isSensors ? sensors : isPage ? detail : home;
-  const routeName = isSensors ? 'sensors' : isPage ? decodeURIComponent(arg) : 'home';
+  const isAnalyst = name === 'analyst' && AN.A.st.loaded;
+  const mod = isAnalyst ? analystView : isSensors ? sensors : isPage ? detail : home;
+  const routeName = isAnalyst ? 'analyst' : isSensors ? 'sensors' : isPage ? decodeURIComponent(arg) : 'home';
   document.querySelectorAll('#nav a, #btn-home').forEach((a) => a.classList.toggle('active', a.dataset.route === routeName));
   current?.cleanup?.();
   view.replaceChildren();
@@ -36,10 +39,12 @@ function route() {
   const ctx = { el: view, arg: isPage ? decodeURIComponent(arg) : '' };
   current = { mod, ctx, cleanup: mod.mount(ctx), page: routeName };
   // live counters: only the overview and pages that show them ask for them
-  S.setLiveWanted(isSensors ? false : isPage ? !!S.page(ctx.arg)?.live : true, isSensors);
+  S.setLiveWanted(isSensors || isAnalyst ? false : isPage ? !!S.page(ctx.arg)?.live : true, isSensors);
   window.scrollTo(0, 0);
 }
-const openChecks = () => (current?.page && current.page !== 'home' ? S.page(current.page)?.checks || [] : null);
+const openChecks = () => (current?.page === 'analyst' ? [] : current?.page && current.page !== 'home' ? S.page(current.page)?.checks || [] : null);
+// The Analyst's tab in the navigation bar: only when it is part of this version and not switched off by the kill switch.
+function analystNav() { const a = $('#nav-analyst'); if (a) a.hidden = !AN.loaded(); }
 
 function themeIcon() {
   const t = S.state.settings.theme;
@@ -155,12 +160,15 @@ S.subscribe((topics) => {
   if (['traffic', 'settings', 'checks', 'live', 'livedata', 'sync'].some((t) => topics.has(t))) liveStatus();
   if (topics.has('sync')) syncBar();
   if (topics.has('update')) { versionChip(); updateToast(); }
+  if (topics.has('analyst')) analystNav();
   current?.mod.update?.(topics, current.ctx);
 });
 setInterval(liveStatus, 15000);
 
 window.addEventListener('hashchange', route);
 S.init().then(() => {
+  AN.initAnalyst(S.state.analystInfo);
+  analystNav();
   if (S.inLauncher()) $('#btn-theme').hidden = true;      // the launcher owns the theme
   haltBar();
   themeIcon(); liveStatus(); route(); versionChip(); installCalcTips(); syncBar();

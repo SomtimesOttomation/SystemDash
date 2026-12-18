@@ -274,6 +274,7 @@ export async function init() {
   state.hostGlass = !!info.glass; state.hostFrost = info.frost;     // from init: right at start-up
   state.checksList = Array.isArray(info.checks) ? info.checks : [];
   state.limits = info.limits || {};
+  state.analystInfo = info.analyst || null;
   if (info.running) state.sync = { ...state.sync, running: true, text: 'Running...' };
   applyTheme();
 

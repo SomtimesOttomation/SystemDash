@@ -6,6 +6,7 @@ import { calc } from '../formulas.js';
 import { openUpdate } from './update.js';
 import { openTraffic } from './traffic.js';
 import { openReport } from './report.js';
+import { analystTab } from './analyst-settings.js';
 
 function overlay(content) {
   const root = document.getElementById('overlay-root');
@@ -19,7 +20,7 @@ function overlay(content) {
 export { overlay };
 
 const TAB_KEY = 'sysdash.settingsTab';
-const TABS = [['general', 'General'], ['live', 'Live counters'], ['diag', 'Diagnostics'], ['data', 'Data']];
+const TABS = [['general', 'General'], ['live', 'Live counters'], ['diag', 'Diagnostics'], ['analyst', 'Analyst'], ['data', 'Data']];
 let settingsTab = 'general';
 try { const v = localStorage.getItem(TAB_KEY); if (TABS.some(([k]) => k === v)) settingsTab = v; } catch (e) { /* ignore */ }
 
@@ -36,7 +37,7 @@ function generalTab(close, repaint) {
     h('p', null, h('b', null, 'Check for Updates')),
     h('p', null, h('label', null, h('input', { type: 'checkbox', checked: s.updateCheck ? true : null, onchange: (e) => S.saveSettings({ updateCheck: e.target.checked }) }),
       ' Check GitHub for a new version when the app starts '), h('button', { class: 'btn', type: 'button', style: { marginLeft: '8px' }, onclick: () => { close(); openUpdate(); } }, `v${S.state.version || '?'} - Check for updates`)),
-    h('p', null, h('small', null, 'The only thing SystemDash ever sends over the internet. Everything else is read from this PC.')),
+    h('p', null, h('small', null, 'Besides this, SystemDash only goes online when you press a button: Check for updates on the Updates page, or Analyst if you turn it on. Everything else is read from this PC.')),
   ];
 }
 
@@ -116,15 +117,17 @@ function dataTab() {
     h('ul', null,
       h('li', null, 'This PC only: CIM/WMI, performance counters, the System and Application event logs, the registry (startup apps, installed apps), Windows Update history.'),
       h('li', null, 'As a normal user: anything Windows only shows to administrators is marked "Needs admin" and skipped. SystemDash never asks to elevate.'),
-      h('li', null, 'Read-only: nothing is changed, stopped, removed or "fixed".'),
+      h('li', null, 'Read-only: nothing is changed, stopped, removed or "fixed", unless you turn on Analyst and press Remediate on one of its plans (each change can be rolled back).'),
       h('li', null, 'Sensors: what HWiNFO shares (shared memory or HWiNFO Gadget), only while the Sensors page is open. Never changes fans, clocks or voltages.'),
       h('li', null, 'Never: product keys, passwords or the Security event log.'),
+      h('li', null, 'Analyst (optional, off by default): when you use it, redacted information about this PC goes to Anthropic\u2019s API with your own key. See Settings > Analyst.'),
       h('li', null, 'Online, only when you press a button: WinGet asks Microsoft\u2019s app catalog for newer versions and CISA\u2019s known-exploited list is downloaded (Check for updates, at most daily), and GitHub for SystemDash\u2019s own update check. Run diagnostics stays on this PC.')),
     h('p', null, h('button', { class: 'btn', type: 'button', onclick: () => openTraffic() }, 'Traffic details')),
   ];
 }
 
-export function openSettings() {
+export function openSettings(tab) {
+  if (typeof tab === 'string' && TABS.some(([k]) => k === tab)) settingsTab = tab;
   overlay((close) => {
     const body = h('div', { class: 'settings-body', role: 'tabpanel' });
     const tabs = h('div', { class: 'seg settings-tabs', role: 'tablist', 'aria-label': 'Settings sections' });
@@ -132,7 +135,7 @@ export function openSettings() {
       tabs.replaceChildren(...TABS.map(([k, label]) => h('button', {
         type: 'button', role: 'tab', 'aria-selected': settingsTab === k ? 'true' : 'false', class: settingsTab === k ? 'active' : '',
         onclick: () => { settingsTab = k; try { localStorage.setItem(TAB_KEY, k); } catch (e) { /* ignore */ } paint(); } }, label)));
-      body.replaceChildren(...(settingsTab === 'live' ? liveTab(paint) : settingsTab === 'diag' ? diagTab() : settingsTab === 'data' ? dataTab() : generalTab(close, paint)));
+      body.replaceChildren(...(settingsTab === 'analyst' ? analystTab(paint) : settingsTab === 'live' ? liveTab(paint) : settingsTab === 'diag' ? diagTab() : settingsTab === 'data' ? dataTab() : generalTab(close, paint)));
     };
     paint();
     return h('div', null,

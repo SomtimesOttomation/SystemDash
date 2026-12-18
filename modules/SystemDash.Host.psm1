@@ -75,9 +75,19 @@ $script:Limits = @{
     eventDays = 7; eventMax = 300; eventRepeat = 20; wingetTimeoutSec = 180; kevDays = 120; kevMaxAgeHours = 20; patchGraceDays = 7; cacheDir = ''; userAgent = 'SystemDash'
 }
 
+# Analyst (the opt-in AI agent) lives in its own files and loads only when they exist and the kill switch file is
+# absent. Without them, SystemDash is the plain dashboard of v0.4.0: nothing below depends on the Analyst.
+$script:AnalystLoaded = $false
+$script:AnalystDisabledFile = Join-Path (Join-Path $env:LOCALAPPDATA 'SystemDash') 'analyst.disabled'
+if ((Test-Path -LiteralPath (Join-Path $PSScriptRoot 'SysDash.Analyst.ps1')) -and -not (Test-Path -LiteralPath $script:AnalystDisabledFile)) {
+    . (Join-Path $PSScriptRoot 'SysDash.Analyst.ps1')
+    $script:AnalystLoaded = $true
+}
+
 function New-DefaultSettings {
     # sensorLayout: the Sensors page's widget and limits per HWiNFO sensor ("<device>|<label>" -> { w; warn; crit })
-    return [ordered]@{ theme = 'system'; updateCheck = $true; liveOn = $true; liveSeconds = 2; autoRun = $false; autoAck = $false; autoRunMinutes = 60; sensorLayout = $null }
+    return [ordered]@{ theme = 'system'; updateCheck = $true; liveOn = $true; liveSeconds = 2; autoRun = $false; autoAck = $false; autoRunMinutes = 60; sensorLayout = $null
+        analystOn = $false; analystAck = $false; analystReview = $false; analystModel = 'claude-sonnet-5-5' }
 }
 
 # ---------------------------------------------------------------- page messages
@@ -102,6 +112,8 @@ function Read-Settings {
     $s.liveSeconds = Limit-Number $s.liveSeconds 1 10 2
     $s.autoRunMinutes = Limit-Number $s.autoRunMinutes 15 1440 60
     if (@('system', 'light', 'dark') -notcontains [string]$s.theme) { $s.theme = 'system' }
+    $s.analystOn = [bool]$s.analystOn; $s.analystAck = [bool]$s.analystAck; $s.analystReview = [bool]$s.analystReview
+    if ([string]$s.analystModel -notmatch '^claude-[a-z0-9][a-z0-9.\-]{2,60}$') { $s.analystModel = 'claude-sonnet-5-5' }
     return $s
 }
 function Save-Settings {
@@ -278,6 +290,11 @@ function Get-IssueTotals {
     # sensors past their limits, as the Sensors page last reported them (this session only)
     $t.critical += [int]$script:SensorAlerts.critical; $t.warning += [int]$script:SensorAlerts.warning
     return $t
+}
+function Get-AnalystState {
+    <# What the page needs to know about the Analyst: loaded, or not (and whether the kill switch is on). #>
+    if ($script:AnalystLoaded) { return (Get-AnalystSnapshot) }
+    return @{ loaded = $false; disabled = (Test-Path -LiteralPath $script:AnalystDisabledFile); killed = $false }
 }
 function Get-Snapshot {
     return @{
@@ -478,6 +495,7 @@ function Initialize-Dash {
     } catch { }
     $script:Queue = New-Object 'System.Collections.Concurrent.BlockingCollection[object]'
     $script:Out = New-Object 'System.Collections.Concurrent.ConcurrentQueue[string]'
+    if ($script:AnalystLoaded) { Initialize-AnalystHost }
     $script:Visible = $false
     $script:PageLive = $false
     $script:SyncKeys = $null
@@ -513,6 +531,7 @@ function Invoke-DashCommand {
                 $snap.updateNote = $script:UpdateNote
                 $snap.checks = @($script:Checks.Keys | ForEach-Object { @{ id = $_; title = $script:Checks[$_].Title; source = $script:Checks[$_].Source; online = [bool]$script:Checks[$_].Online; saved = ($null -ne (Get-CacheAge "check-$_.json")) } })
                 $snap.limits = $script:Limits
+                $snap.analyst = Get-AnalystState
                 Reply $id (ConvertTo-PageJson $snap)
                 if ($script:UpdateNote -and $script:UpdateNote.ok) {
                     # the page loaded: tell the update helper the new version works
@@ -710,7 +729,14 @@ function Invoke-DashCommand {
                 Send-Page '{"event":"traffic","data":{"stopped":false}}'
                 Reply $id (ConvertTo-PageJson (Get-Snapshot))
             }
-            default { ReplyError $id ('unknown command: ' + [string]$Message.cmd) }
+            default {
+                $c = [string]$Message.cmd
+                if ($c -like 'analyst.*') {
+                    if ($script:AnalystLoaded) { if (-not (Invoke-AnalystCommand $id $c $a)) { ReplyError $id ('unknown command: ' + $c) } }
+                    elseif ($c -eq 'analyst.status') { Reply $id (ConvertTo-PageJson (Get-AnalystState)) }
+                    else { ReplyError $id 'Analyst is not loaded (disabled, or not part of this version).' }
+                } else { ReplyError $id ('unknown command: ' + $c) }
+            }
         }
     } catch { ReplyError $id $_.Exception.Message }
 }
@@ -737,6 +763,7 @@ function Receive-DashEvents {
             $secs = [int]((Get-Date) - $script:RunStarted).TotalSeconds
             $sum = '{0} checks in {1} s - {2} critical, {3} warnings' -f $script:SyncTotal, $secs, $t.critical, $t.warning
             $out.Add((ConvertTo-PageJson @{ event = 'sync'; data = @{ running = $false; pct = 100; exitCode = 0; summary = $sum; lastRun = (Get-Date).ToString('o'); issues = $t } }))
+            if ($script:AnalystLoaded) { Invoke-AnalystAfterRun }
         } else {
             $cur = [string]$script:Shared.Current
             $label = if ($cur -and $script:Checks.Contains($cur)) { $script:Checks[$cur].Title } else { 'Waiting' }
@@ -783,11 +810,13 @@ function Stop-DashTraffic {
     if ($script:SyncKeys) { $script:Out.Enqueue('{"event":"sync","data":{"running":false,"pct":0,"cancelled":true}}') }
     $script:SyncKeys = $null
     $script:NextAuto = [datetime]::MaxValue
+    if ($script:AnalystLoaded) { Stop-AnalystWork }
     Send-Page '{"event":"traffic","data":{"stopped":true}}'
 }
 
 function Stop-Dash {
     <# Closing: stop both runspaces and release the host lock within 2 seconds. #>
+    try { if ($script:AnalystLoaded) { Close-Analyst } } catch { }
     try {
         if ($script:Shared) { $script:Shared.Quit = $true; $script:Shared.LiveOn = $false; $script:Shared.Gen++ }
         foreach ($pair in @(@($script:Worker, $script:WorkerHandle), @($script:Sampler, $script:SamplerHandle))) {

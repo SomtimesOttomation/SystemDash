@@ -6,6 +6,7 @@ import * as S from './store.js';
 import { calc } from './formulas.js';
 import * as bridge from './bridge.js';
 import { ownerActions } from './appowner.js';
+import * as AN from './analyst.js';
 
 // ---- small pieces ------------------------------------------------------------------------------------------------
 export const emptyState = (title, body, action) =>
@@ -47,7 +48,9 @@ export function issueList(issues, { link = false } = {}) {
         // a vulnerability's page (CISA or NVD only; the backend checks the address and opens the default browser)
         i.link ? h('a', { class: 'issue-ext', href: i.link, onclick: (e) => { e.preventDefault(); e.stopPropagation(); bridge.request('open.url', { url: i.link }).catch(() => {}); } }, `${i.linkText || 'Details'} \u2197`) : null,
         // a service or device problem: the app it belongs to, with Repair / Uninstall (confirmed each time)
-        i.ref ? ownerActions(i.ref) : null),
+        i.ref ? ownerActions(i.ref) : null,
+        // the Analyst (opt-in AI): look into this one issue
+        AN.ready() ? h('button', { class: 'issue-ai', type: 'button', title: 'Ask Analyst to work out the cause and how to fix it', onclick: (e) => { e.stopPropagation(); AN.diagnose(i).catch((err) => alert(err.message)); } }, 'Diagnose') : null),
       link && i.check === 'sensors' ? h('a', { class: 'issue-go', href: '#/sensors' }, 'Sensors \u203a') : link && pg ? h('a', { class: 'issue-go', href: `#/p/${pg.id}` }, `${pg.short || pg.title} \u203a`) : null);
   }));
 }

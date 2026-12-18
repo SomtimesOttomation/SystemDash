@@ -1,6 +1,7 @@
 // Browser preview host, like NBADash's ui/dev/mock.js: serve the ui folder (for example `python -m http.server` in
 // ui) and open index.html: the page runs without PowerShell or WebView2, against a made-up PC. Dev only: the real
 // host never loads this file. Add ?theme=dark, ?glass=1 (with &frost=0.3) or ?empty=1 (nothing checked yet).
+import { analystRequest, analystInit } from './mock-analyst.js';
 let emit = () => {};
 export function attach(fn) { emit = fn; }
 
@@ -244,11 +245,12 @@ if (!q.has('empty')) CHECKS.forEach(([id, , , online]) => { if (!online || !q.ha
 
 export async function request(cmd, args) {
   await new Promise((r) => setTimeout(r, 30));
+  if (/^(analyst|remediation|playbook|cve)\./.test(cmd)) return analystRequest(cmd, args || {}, emit, { halted });
   switch (cmd) {
     case 'init': {
       const s = snap();
       if (q.has('glass')) { s.mode = 'launcher'; s.theme = settings.theme; s.glass = true; s.frost = Number(q.get('frost') ?? 0.6); }
-      return { ...s, updateNote: null, checks: CHECKS.map(([id, title, source, online]) => ({ id, title, source, online: !!online, saved: saved.has(id) })), limits: {} };
+      return { ...s, updateNote: null, checks: CHECKS.map(([id, title, source, online]) => ({ id, title, source, online: !!online, saved: saved.has(id) })), limits: {}, analyst: analystInit() };
     }
     case 'data.get': {
       const id = String(args.key).slice(6);
