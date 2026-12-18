@@ -1000,6 +1000,8 @@ function Get-SdCheckSoftware {
     $kevHits = 0
     if ($kev) {
         $since = (Get-Date).AddDays(-$Limits.kevDays)
+        $verdicts = @{}
+        try { $vf = Join-Path $Limits.cacheDir 'cve-verdicts.json'; if ($Limits.cacheDir -and (Test-Path -LiteralPath $vf)) { $vj = [IO.File]::ReadAllText($vf) | ConvertFrom-Json; foreach ($pr in $vj.PSObject.Properties) { $verdicts[$pr.Name] = $pr.Value } } } catch { }
         $recent = @($kev | Where-Object { $_.dateAdded -and [datetime]$_.dateAdded -ge $since })
         foreach ($row in $rows) {
             $hits = @($recent | Where-Object { Test-SdKevMatch $row $_ } | Sort-Object { $_.dateAdded } -Descending)
@@ -1010,7 +1012,16 @@ function Get-SdCheckSoftware {
                 $i = [ordered]@{ sev = 'critical'; check = 'software'; c = 'kev'
                     text = ('{0} is out of date and CISA lists {1} actively exploited vulnerabilit{2} in it ({3}, added {4}).' -f $row.name, $hits.Count, $(if ($hits.Count -eq 1) { 'y' } else { 'ies' }), $h0.cveID, $h0.dateAdded)
                     hint = ('Update it now ({0} -> {1}). Possible exposure: SystemDash matches by name and cannot see which versions each CVE affects. {2}' -f $row.installed, $row.available, [string]$h0.shortDescription)
-                    link = ('https://www.cisa.gov/known-exploited-vulnerabilities-catalog?search_api_fulltext=' + $h0.cveID); linkText = 'CISA' }
+                    link = ('https://www.cisa.gov/known-exploited-vulnerabilities-catalog?search_api_fulltext=' + $h0.cveID); linkText = 'CISA'
+                    # for Verify exposure (NVD version ranges)
+                    cve = [string]$h0.cveID; product = [string]$row.name; version = [string]$row.installed }
+                # a verdict from Verify exposure for this exact CVE, app and version
+                $vd = $verdicts[('{0}|{1}|{2}' -f $i.cve, $i.product, $i.version)]
+                if ($vd) {
+                    $i.verdict = [string]$vd.verdict
+                    if ($vd.verdict -eq 'not-exposed') { $i.sev = 'info'; $i.text = ('Not exposed: {0} {1} is outside the versions NVD lists for {2} (CISA flagged it by name).' -f $row.name, $row.installed, $i.cve); $i.hint = 'Verified against NVD. Updating is still a good idea.' }
+                    elseif ($vd.verdict -eq 'confirmed') { $i.hint = ('Confirmed exposure: {0} {1} is inside an affected range{2}. Update it now ({1} -> {3}).' -f $row.name, $row.installed, $(if ($vd.fixedIn) { ' (fixed in ' + $vd.fixedIn + ')' } else { '' }), $row.available) }
+                }
                 [void]$r.issues.Add($i)
             }
         }

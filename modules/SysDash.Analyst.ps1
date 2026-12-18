@@ -63,7 +63,12 @@ $script:AnalystScript = {
             $Out.Enqueue('{"event":"remediation","data":{"type":"plan","plan":' + (ConvertTo-Json -InputObject $Plan -Depth 8 -Compress) + '}}') }
         SaveDraft = { param($Draft) if (Get-Command Save-SdDraft -ErrorAction SilentlyContinue) { Save-SdDraft $Paths $Draft $Out } else { 'Drafts are not supported in this version.' } }
         VerifyCve = $null }
-    if (Get-Command Get-SdCveVerdict -ErrorAction SilentlyContinue) { $Ctx.VerifyCve = { param($c, $p, $v) Get-SdCveVerdict $c $p $v $Limits $Shared } }
+    if (Get-Command Get-SdCveVerdict -ErrorAction SilentlyContinue) {
+        $Ctx.VerifyCve = { param($c, $p, $v)
+            $r = Get-SdCveVerdict $c $p $v $Limits $Shared
+            try { Save-SdCveVerdict $r $Limits; $Out.Enqueue('{"event":"cve","data":' + (ConvertTo-Json -InputObject $r -Depth 6 -Compress) + '}') } catch { }
+            $r }
+    }
     while (-not $Shared.Quit) {
         $job = $null
         if (-not $AQueue.TryTake([ref]$job, 500)) { continue }

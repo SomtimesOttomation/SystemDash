@@ -9,6 +9,7 @@ import * as detail from './views/detail.js';
 import * as sensors from './views/sensors.js';
 import * as analystView from './views/analyst.js';
 import * as AN from './analyst.js';
+import { loadVerdicts } from './cve.js';
 import { openSettings } from './views/settings.js';
 import { openTraffic } from './views/traffic.js';
 import { openUpdate } from './views/update.js';
@@ -168,6 +169,7 @@ setInterval(liveStatus, 15000);
 window.addEventListener('hashchange', route);
 S.init().then(() => {
   AN.initAnalyst(S.state.analystInfo);
+  loadVerdicts();
   analystNav();
   if (S.inLauncher()) $('#btn-theme').hidden = true;      // the launcher owns the theme
   haltBar();

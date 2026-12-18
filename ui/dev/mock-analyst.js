@@ -114,6 +114,14 @@ function remediationRequest(cmd, a, emit, host) {
     case 'remediation.verify': { const r = records.find((x) => x.id === a.recordId); r.verifications.push({ at: new Date().toISOString(), present: false, evidence: 'Game Bar DCOM timeouts since applying: 0' }); setTimeout(() => emit('remediation', { type: 'record', record: r }), 300); return true; }
     case 'remediation.rollback': { const r = records.find((x) => x.id === a.recordId); setTimeout(() => { r.status = 'rolled-back'; r.rollback = { at: new Date().toISOString(), restored: 'AppCaptureEnabled back to 1; GameDVR_Enabled back to not set', by: 'you' }; emit('remediation', { type: 'record', record: r }); }, 500); return true; }
     case 'remediation.rollbackAll': { let ok = 0; records.forEach((r) => { if (r.undo && ['remediated', 'verified', 'recurred', 'did-not-stick'].includes(r.status)) { r.status = 'rolled-back'; r.rollback = { at: new Date().toISOString(), restored: 'Restored', by: 'Roll back all' }; ok++; } }); setTimeout(() => emit('remediation', { type: 'rollbackAll', ok, failed: 0 }), 400); return true; }
+    case 'cve.list': return {};
+    case 'cve.verify': {
+      const chrome = a.cve === 'CVE-2026-11742';
+      setTimeout(() => emit('cve', chrome
+        ? { cve: a.cve, product: a.product, version: a.version, verdict: 'confirmed', label: 'Confirmed exposure', fixedIn: '131.0.6778.108', reason: `Version ${a.version} is inside a range NVD lists as affected. Fixed in 131.0.6778.108.`, evidence: ['NVD status: Analyzed, last modified 2026-12-05', 'NVD lists: google chrome', 'chrome: affected before 131.0.6778.108 -> this version IS affected', `Installed: ${a.version}`], source: 'NVD (National Vulnerability Database)', at: new Date().toISOString() }
+        : { cve: a.cve, product: a.product, version: a.version, verdict: 'not-exposed', label: 'Not exposed (patched)', reason: `Version ${a.version} is outside every range NVD lists as affected.`, evidence: ['NVD status: Analyzed', 'NVD lists: 7-zip 7-zip', '7-zip: affected before 24.07 -> this version is not', `Installed: ${a.version}`], source: 'NVD (National Vulnerability Database)', at: new Date().toISOString() }), 900);
+      return true;
+    }
     case 'playbook.approve': { if (!a.confirmed) throw new Error('Confirm that you reviewed the scripts first.'); const i = drafts.findIndex((d) => d.id === a.id); const d = drafts.splice(i, 1)[0]; playbooks.push({ ...d, undo: true, source: 'approved', ok: true }); return true; }
     case 'playbook.reject': { const i = drafts.findIndex((d) => d.id === a.id); if (i >= 0) drafts.splice(i, 1); return true; }
     case 'playbook.remove': { const i = playbooks.findIndex((d) => d.id === a.id); if (i >= 0) playbooks.splice(i, 1); return true; }

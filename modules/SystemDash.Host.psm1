@@ -320,6 +320,8 @@ function Start-RemTask {
     $ps.Runspace = [RunspaceFactory]::CreateRunspace()
     $ps.Runspace.Open()
     $code = [IO.File]::ReadAllText((Join-Path $script:Root 'modules\SysDash.Playbooks.ps1'))
+    $cve = Join-Path $script:Root 'modules\SysDash.Cve.ps1'
+    if (Test-Path -LiteralPath $cve) { $code += "`n" + [IO.File]::ReadAllText($cve) }
     [void]$ps.AddScript($script:TaskScript).AddArgument($script:Shared).AddArgument($script:Out).AddArgument($script:CacheDir).AddArgument((Get-ChecksCode)).AddArgument($code).AddArgument($script:Limits).AddArgument((Get-RemPaths)).AddArgument($Body).AddArgument($Arg).AddArgument(@($script:Checks.Keys))
     [void]$script:Tasks.Add(@{ Name = $Name; Ps = $ps; H = $ps.BeginInvoke(); Started = Get-Date })
 }
@@ -399,6 +401,18 @@ function Invoke-RemCommand {
             if (Test-RemBusy) { ReplyError $Id 'A remediation is running. Wait for it to finish.'; return $true }
             Start-RemTask 'rollback' 'Invoke-SdRollbackAll $Ctx $Arg' @{}
             Reply $Id 'true'; return $true
+        }
+        'cve.verify' {
+            # Verify exposure: one NVD request (cached 24 h), only when the person presses the button. Not AI.
+            if ($script:Shared.Halted) { ReplyError $Id 'SystemDash is paused. Resume first.'; return $true }
+            if (-not (Test-Path -LiteralPath (Join-Path $script:Root 'modules\SysDash.Cve.ps1'))) { ReplyError $Id 'CVE verification is not part of this version.'; return $true }
+            if ([string]$A.cve -notmatch '^CVE-\d{4}-\d{4,7}$') { ReplyError $Id 'That is not a CVE id.'; return $true }
+            Start-RemTask 'verify' 'Invoke-SdCveTask $Ctx $Arg' @{ cve = [string]$A.cve; product = [string]$A.product; version = [string]$A.version }
+            Reply $Id 'true'; return $true
+        }
+        'cve.list' {
+            $f = Join-Path $script:CacheDir 'cve-verdicts.json'
+            Reply $Id $(if (Test-Path -LiteralPath $f) { [IO.File]::ReadAllText($f) } else { '{}' }); return $true
         }
         'playbook.get' {
             $pid_ = [string]$A.id
@@ -885,7 +899,7 @@ function Invoke-DashCommand {
             }
             default {
                 $c = [string]$Message.cmd
-                if ($c -like 'remediation.*' -or $c -like 'playbook.*') {
+                if ($c -like 'remediation.*' -or $c -like 'playbook.*' -or $c -like 'cve.*') {
                     if (-not $script:PlaybooksLoaded) { ReplyError $id 'Remediation is not part of this version.' }
                     elseif (-not (Invoke-RemCommand $id $c $a)) { ReplyError $id ('unknown command: ' + $c) }
                 } elseif ($c -like 'analyst.*') {
