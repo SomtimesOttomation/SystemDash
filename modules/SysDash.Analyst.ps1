@@ -53,6 +53,8 @@ function Get-AnalystSnapshot {
 # ---------------------------------------------------------------- runspace
 $script:AnalystScript = {
     param($Shared, $A, $AQueue, $Out, $CacheDir, $ChecksCode, $AgentCode, $PlaybooksCode, $Limits, $Paths, $CheckIds)
+    # PowerShell 5.1 can serialize some arrays as {"value":[...],"Count":n}; the API needs plain JSON arrays
+    Remove-TypeData System.Array -ErrorAction SilentlyContinue
     . ([scriptblock]::Create($ChecksCode))
     . ([scriptblock]::Create($AgentCode))
     if ($PlaybooksCode) { . ([scriptblock]::Create($PlaybooksCode)) }
