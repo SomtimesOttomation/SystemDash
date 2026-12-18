@@ -53,6 +53,9 @@ export const setKey = (key) => bridge.request('analyst.key.set', { key }).then(t
 export const clearKey = () => bridge.request('analyst.key.clear').then(take);
 export const setModel = (model) => bridge.request('analyst.model', { model }).then(take);
 export const setAutoReview = (on, ack) => bridge.request('analyst.review.auto', { on, ack }).then(take);
+// Kill switch: stop now, send nothing more, and do not load the AI code again until re-enabled.
+export const kill = () => bridge.request('analyst.kill', { confirmed: true }).then((st) => { A.st = { ...st }; A.sessions = []; A.sessionsLoaded = false; notify('analyst'); return A.st; });
+export const reenable = () => bridge.request('analyst.reenable').then((st) => { A.st = { ...A.st, ...st }; notify('analyst'); return A.st; });
 export const cancel = () => bridge.request('analyst.cancel').then(() => notify('analyst'));
 
 async function start(cmd, args) {

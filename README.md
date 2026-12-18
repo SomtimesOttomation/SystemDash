@@ -3,8 +3,9 @@
 A diagnostics report for your own PC: a DashLauncher tab (id `sysdash`) that also runs on its own with
 `Start-SystemDash.bat`.
 
-- **Local only.** Reads this PC: CIM/WMI, performance counters, the System and Application event logs, the registry,
-  Windows Update history. The only thing that goes online is the update check (GitHub).
+- **Local, unless you press a button.** Reads this PC: CIM/WMI, performance counters, the System and Application event
+  logs, the registry, Windows Update history. Online only when asked: the update check (GitHub), Check for updates
+  (WinGet and CISA), Verify exposure (NVD), and the optional Analyst (Anthropic API, see below).
 - **No admin.** Runs as a normal user. Anything Windows only shows to administrators (disk wear and SMART, TPM,
   powercfg wake details, crash dump folders, the Security log) is shown as "Needs admin" and skipped. It never asks to
   elevate.
@@ -35,6 +36,32 @@ Run diagnostics on the overview (or F5) runs every check, one at a time (about 1
 runs only that page's checks. Automatic re-runs are off by default and opt-in, behind a warning. The status button in
 the navigation bar (and DashLauncher's stop button) pauses runs and live counters until you resume.
 
+## Analyst (optional AI agent)
+
+Off by default. When you turn it on (Settings > Analyst, with your own Anthropic API key) it reads what SystemDash
+shows, asks the PC follow-up questions through a read-only tool set, works out causes, and proposes what to do:
+
+- **Diagnose** on any issue, a **Health review** of everything, or a question in your own words.
+- **Findings** with the evidence (event ids and counts, values, versions) and a status: Open, Remediation pending,
+  Remediated, Verified, Recurred, Dismissed.
+- **Runbooks**: manual steps with commands to copy. Anything that needs admin is always a Runbook; SystemDash never
+  elevates.
+- **Remediate**: a playbook from the library, run as you only after you confirm the plan. Each one records the
+  evidence before and after, re-runs the related checks, can be **Verified again** after a 24-hour watch window, and
+  can be **Rolled back**. The Analyst may draft new playbooks; they run only after you review the scripts and
+  **Approve to library** (pinned by SHA-256, so an edited script stops working until approved again).
+- **Verify exposure** (works without the Analyst too): checks a CISA-flagged app's installed version against the
+  affected version ranges NVD publishes, and says Confirmed exposure, Not exposed (patched) or Inconclusive.
+
+It is the only part of SystemDash, and the only dash, that sends data about the PC off the PC: names, addresses,
+serial numbers and keys are removed first, every request shows in the traffic panel, and the pause switch and
+DashLauncher's stop button abort it mid-request. The key is kept with Windows DPAPI for your account on this PC only.
+
+**Kill switch.** Settings > Analyst > **Disable Analyst** (or `tools\Disable-SystemDashAnalyst.bat` if SystemDash
+will not open) stops it at once and keeps its AI code from loading again until you re-enable it; SystemDash is then
+the plain dashboard. **Roll back all remediations** undoes every change it made, newest first, and works with the
+Analyst disabled. The last resort is SystemDash v0.4.0, the version before Analyst. See `docs\ANALYST.md`.
+
 ## Sensors (HWiNFO)
 
 The Sensors page shows what HWiNFO64 measures. HWiNFO must be running and sharing its sensors:
@@ -51,6 +78,10 @@ DashLauncher. SystemDash never changes fans, clocks or voltages.
   Nothing is kept in the dash's own folder, so updates never wipe it, and reports never go into the repo or a release zip.
 - `modules\SystemDash.Host.psm1`: the dash contract backend (worker runspace for checks, a small one for live counters).
 - `modules\SysDash.Checks.ps1`: the checks themselves.
+- `modules\SysDash.Analyst.ps1` and `SysDash.Analyst.Agent.ps1`: the Analyst (loaded only when present and not disabled).
+- `modules\SysDash.Playbooks.ps1`: the remediation library and engine. `modules\SysDash.Cve.ps1`: Verify exposure.
+  Neither is AI, and both keep working with the Analyst disabled.
+- Analyst data: `%LOCALAPPDATA%\SystemDash\analyst` (key, sessions, plans, records, drafts, quarantine).
 - `tools\Test-SdChecks.ps1`: runs the checks without the window and prints what each found and how long it took.
 - `ui\`: the page. `ui\dev\mock.js` lets it run in a browser against a made-up PC (serve `ui` and open `index.html`).
 

@@ -905,6 +905,11 @@ function Invoke-DashCommand {
                 } elseif ($c -like 'analyst.*') {
                     if ($script:AnalystLoaded) { if (-not (Invoke-AnalystCommand $id $c $a)) { ReplyError $id ('unknown command: ' + $c) } }
                     elseif ($c -eq 'analyst.status') { Reply $id (ConvertTo-PageJson (Get-AnalystState)) }
+                    elseif ($c -eq 'analyst.reenable') {
+                        # the kill switch file is removed; the AI code loads the next time SystemDash starts
+                        Remove-Item -LiteralPath $script:AnalystDisabledFile -Force -ErrorAction SilentlyContinue
+                        Reply $id (ConvertTo-Json @{ loaded = $false; disabled = $false; killed = $false; restart = $true } -Compress)
+                    }
                     else { ReplyError $id 'Analyst is not loaded (disabled, or not part of this version).' }
                 } else { ReplyError $id ('unknown command: ' + $c) }
             }

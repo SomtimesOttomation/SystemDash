@@ -8,7 +8,7 @@ const sessions = [];
 export const plans = new Map();
 let n = 0;
 
-export function analystInit() { return st.loaded ? { ...st } : { loaded: false, disabled: st.disabled, killed: false }; }
+export function analystInit() { return st.loaded && !st.killed ? { ...st } : { loaded: false, disabled: st.disabled || st.killed, killed: st.killed }; }
 
 const iso = (minsAgo = 0) => new Date(Date.now() - minsAgo * 60000).toISOString();
 function seed() {
@@ -53,6 +53,8 @@ export async function analystRequest(cmd, a, emit, host) {
     case 'analyst.key.clear': st.hasKey = false; st.keyHint = ''; return { ...st };
     case 'analyst.model': st.model = a.model; return { ...st };
     case 'analyst.review.auto': st.review = !!a.on; return { ...st };
+    case 'analyst.kill': if (!a.confirmed) throw new Error('Confirm first.'); st.killed = true; st.on = false; st.busy = false; return { loaded: false, disabled: true, killed: true };
+    case 'analyst.reenable': st.killed = false; return { ...st };
     case 'analyst.cancel': {
       const s = sessions.find((x) => x.id === st.sid);
       if (s) { s.status = 'stopped'; s.finished = iso(); emit('analyst', { type: 'session', session: s }); }

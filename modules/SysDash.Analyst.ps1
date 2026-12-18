@@ -149,6 +149,11 @@ function Read-AnalystSessions {
 function Invoke-AnalystCommand {
     <# analyst.* commands. $true when handled. #>
     param($Id, [string]$Cmd, $A)
+    if ($script:AnalystKilled -and $Cmd -eq 'analyst.reenable') {
+        Remove-Item -LiteralPath $script:AnalystDisabledFile -Force -ErrorAction SilentlyContinue
+        $script:AnalystKilled = $false
+        Reply $Id (ConvertTo-PageJson (Get-AnalystSnapshot)); return $true
+    }
     if ($script:AnalystKilled -and $Cmd -ne 'analyst.status') { ReplyError $Id 'Analyst is disabled. Re-enable it in Settings > Analyst and restart SystemDash.'; return $true }
     switch ($Cmd) {
         'analyst.status' {
@@ -201,6 +206,21 @@ function Invoke-AnalystCommand {
         }
         'analyst.review' { Reply $Id (ConvertTo-Json @{ sid = (Start-AnalystJob 'review' 'Health review' '') } -Compress); return $true }
         'analyst.cancel' { Stop-AnalystWork; Reply $Id 'true'; return $true }
+        'analyst.kill' {
+            # Kill switch, level 1: stop now, send nothing more, and do not load the AI code again until re-enabled.
+            if (-not $A.confirmed) { ReplyError $Id 'Confirm first.'; return $true }
+            Stop-AnalystWork
+            $script:Settings.analystOn = $false; $script:Settings.analystReview = $false; Save-Settings
+            try {
+                $d = Split-Path $script:AnalystDisabledFile
+                if (-not (Test-Path $d)) { New-Item -ItemType Directory -Path $d -Force | Out-Null }
+                [IO.File]::WriteAllText($script:AnalystDisabledFile, ('Analyst disabled ' + (Get-Date).ToString('o') + '. Delete this file (or press Re-enable in Settings > Analyst) to allow it again.'))
+            } catch { }
+            $script:AnalystKilled = $true
+            Close-Analyst
+            [void]$script:Shared.Last.Insert(0, @{ at = (Get-Date).ToString('o'); key = 'Analyst disabled (kill switch)'; host = 'this PC'; bytes = 0; ms = 0; ok = $true })
+            Reply $Id (ConvertTo-PageJson @{ loaded = $false; disabled = $true; killed = $true }); return $true
+        }
     }
     return $false
 }

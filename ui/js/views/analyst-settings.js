@@ -1,12 +1,51 @@
 // Settings > Analyst: turn the AI agent on (warning first), the API key, the model, the opt-in automatic health review.
 import { h } from '../util.js';
 import * as AN from '../analyst.js';
+import { R, loadRemediation, canRollBack } from '../remediation.js';
+import * as bridge from '../bridge.js';
+import { subscribe } from '../store.js';
 
 const fail = (e) => alert(e.message);
 
 const WARN = 'Analyst sends information about this PC to Anthropic (an AI company) so its model can read it: the issues SystemDash shows, check results and event log entries it asks for. Names, addresses, serial numbers and keys are removed first. It is billed to your own API key. It never changes the PC on its own: fixes run only when you press Remediate, and each one can be rolled back.';
 
-export function analystTab(repaint, extra = () => []) {
+// The kill switch and Roll back all: always shown, whatever the Analyst's state (they work without the AI code).
+function safetyPanel(repaint) {
+  const st = AN.A.st;
+  const box = h('div', { class: 'an-safety' });
+  const paint = () => {
+    const undoable = R.records.filter(canRollBack);
+    box.replaceChildren(
+      h('hr', { style: { border: 0, borderTop: '1px solid var(--line)' } }),
+      h('p', null, h('b', null, 'Kill switch')),
+      AN.loaded()
+        ? h('p', null, h('button', { class: 'btn danger', type: 'button', onclick: () => {
+          if (!confirm('Disable Analyst?\n\nIt stops at once, sends nothing more to Anthropic, and its AI code is not loaded again (even after a restart) until you re-enable it here.\n\nChanges it already made stay until you roll them back below.')) return;
+          AN.kill().then(repaint, fail);
+        } }, 'Disable Analyst'), ' ', h('small', { class: 'muted' }, 'Instant. Also: tools\\Disable-SystemDashAnalyst.bat, if SystemDash will not open.'))
+        : h('p', null, st.disabled || st.killed
+          ? [h('span', { class: 'chip an-state state-disabled' }, 'Disabled'), ' ', h('button', { class: 'btn', type: 'button', onclick: () => AN.reenable().then((s) => { if (s.restart) alert('Analyst can load again. Restart SystemDash (or Restart & Reload in DashLauncher), then turn it on here.'); repaint(); }, fail) }, 'Re-enable')]
+          : h('small', { class: 'muted' }, 'Analyst is not part of this version.')),
+      h('p', null, h('b', null, 'Roll back all remediations ')),
+      !R.loaded ? h('p', { class: 'muted' }, 'Loading...')
+        : undoable.length
+          ? h('div', null,
+            h('ul', { class: 'an-undo' }, undoable.map((r) => h('li', null, `${r.playbookTitle}: ${r.changed || ''}`))),
+            h('button', { class: 'btn', type: 'button', disabled: R.busy ? true : null, onclick: () => {
+              if (!confirm(`Undo all ${undoable.length} change(s) the Analyst's remediations made, newest first?`)) return;
+              bridge.request('remediation.rollbackAll', { confirmed: true }).then(() => { R.busy = true; R.last = 'Rolling back...'; paint(); }, fail);
+            } }, `Roll back all (${undoable.length})`))
+          : h('p', null, h('small', { class: 'muted' }, R.records.length ? 'Nothing left to roll back.' : 'No remediations have been run.')),
+      R.last ? h('p', null, h('small', null, R.last)) : null,
+      h('p', null, h('small', { class: 'muted' }, 'Last resort: install SystemDash v0.4.0 (the version before Analyst) from its drop-in zip. Roll back first: removing the code does not undo changes already made.')));
+  };
+  loadRemediation().then(paint, () => { R.loaded = true; paint(); });
+  const off = subscribe((t) => { if (!box.isConnected) { off(); return; } if (t.has('remediation')) paint(); });
+  paint();
+  return box;
+}
+
+export function analystTab(repaint, extra = () => [safetyPanel(repaint)]) {
   const st = AN.A.st;
   if (!st.loaded || st.killed) {
     return [
